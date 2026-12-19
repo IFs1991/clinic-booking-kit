@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f8f8f3">
+  <title>施術のご予約</title>
+  <link rel="icon" href="/mark.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/web/app.ts" type="module"></script>
+</head>
+<body>
+<header>
+ <div class="wrap head">
+  <div class="brand"><img alt="" width="39" height="39" src="/mark.svg"><span id="name"></span><small id="seat">体験版</small></div>
+  <nav aria-label="表示の切り替え">
+   <button id="formTab" aria-pressed="true">予約フォーム</button>
+   <button id="bookTab" aria-pressed="false">予約台帳</button>
+  </nav>
+ </div>
+</header>
+<main class="wrap">
+ <noscript>予約の操作にはJavaScriptが必要です。</noscript>
+ <p id="notice" role="alert" hidden></p>
+ <section id="formPage" hidden>
+  <div class="hero">
+    <h1>施術のご予約</h1>
+    <p>メニューとご希望の日時をお選びください。</p>
+  </div>
+  <div class="layout">
+   <div class="choices">
+    <section>
+     <h2><span>01</span>メニュー</h2>
+     <div id="services" class="services" role="group" aria-label="施術メニュー"></div>
+    </section>
+    <section>
+     <h2><span>02</span>ご希望の日時</h2>
+     <div class="bar">
+      <strong id="month"></strong>
+      <div class="pager">
+       <button id="prev" aria-label="前の7日間">‹</button>
+       <button id="next" aria-label="次の7日間">›</button>
+      </div>
+     </div>
+     <div id="dates" class="dates" role="group" aria-label="予約日"></div>
+     <div class="bar timeBar"><strong>開始時間</strong><span>日本時間</span></div>
+     <div id="slots" class="slots" role="group" aria-label="開始時間"></div>
+     <p class="hint" id="slotMessage" role="status"></p>
+    </section>
+   </div>
+   <aside>
+    <div class="summary">
+     <h2>ご予約内容</h2>
+     <dl aria-live="polite">
+      <dt>メニュー</dt><dd id="chosenService"></dd>
+      <dt>ご予約日</dt><dd id="chosenDate"></dd>
+      <dt>時間</dt><dd id="chosenTime"></dd>
+     </dl>
+     <div class="total"><span>施術料金</span><b id="price"></b></div>
+     <button class="primary" id="review" disabled>予約内容を確認 <span aria-hidden="true">→</span></button>
+     <p class="hint">練習用の画面です。実際の予約・決済は発生しません。</p>
+    </div>
+   </aside>
+  </div>
+ </section>
+
+ <section id="bookPage" hidden>
+  <div class="hero"><h1>予約台帳</h1><p>選んだ日の予約とキャンセルの履歴を確認できます。</p></div>
+  <div class="bar ledgerHead">
+   <div class="picker"><label for="bookDate">表示日</label><input id="bookDate" type="date" min="1000-01-01" max="9999-12-31"><button id="reload">更新</button></div>
+   <strong id="count" role="status"></strong>
+  </div>
+  <div id="bookings"></div>
+  <p class="hint">この席で登録したデモ予約だけを表示します。</p>
+ </section>
+ <footer>講座用デモ &nbsp; / &nbsp; 施術者1名 &nbsp; / &nbsp; 実際の患者情報は使用しないでください</footer>
+</main>
+<dialog id="modal" aria-labelledby="modalTitle">
+ <h2 id="modalTitle"></h2>
+ <p id="details"></p>
+ <p role="alert" id="error"></p>
+ <div class="actions">
+  <button id="back">戻る</button>
+  <button id="apply" class="primary"></button>
+ </div>
+</dialog>
+</body>
+</html>

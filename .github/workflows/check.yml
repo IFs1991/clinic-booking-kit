@@ -1,0 +1,232 @@
+name: Clinic Booking Kit CI/CD
+"on":
+  pull_request:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: github.event_name != 'push' || !github.event.deleted
+    name: Test / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+
+  postgres:
+    if: github.event_name != 'push' || !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    services:
+      db:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: local_test_only
+          POSTGRES_DB: clinic_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d clinic_test"
+          --health-interval 5s --health-timeout 4s --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Migrations and reservation constraints
+        env:
+          PGHOST: 127.0.0.1
+          PGDATABASE: clinic_test
+          PGUSER: postgres
+          PGPASSWORD: local_test_only
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql -X -v ON_ERROR_STOP=1 -c 'create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;'
+          for sql in supabase/migrations/*.sql; do
+            psql -X -v ON_ERROR_STOP=1 -f "$sql"
+          done
+          psql -X -v ON_ERROR_STOP=1 -f tests/sql/booking.sql
+          bash tests/sql/concurrency.sh
+
+  package:
+    needs: [test, postgres]
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    outputs:
+      commit: ${{ steps.build.outputs.commit }}
+      attempt: ${{ steps.build.outputs.attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Package the tested commit
+        id: build
+        shell: bash
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          if node scripts/package.ts v0.0.invalid 2>/dev/null; then
+            echo "Unexpected version was accepted"
+            exit 1
+          fi
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            git merge-base --is-ancestor HEAD "refs/remotes/origin/$DEFAULT_BRANCH"
+            node scripts/package.ts "$GITHUB_REF_NAME"
+          else
+            node scripts/package.ts
+          fi
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - name: Verify ZIP, rebuild from source and dry-run Workers
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum -c --strict *.zip.sha256
+          unzip -q *.zip -d "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/clinic-booking-kit"
+          npm ci --no-audit --no-fund
+          npm run check
+          tar -czf "$GITHUB_WORKSPACE/cloudflare-output.tar.gz" .cloudflare/output/v1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: clinic-kit-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            dist/*.zip
+            dist/*.zip.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: worker-${{ github.run_id }}-${{ github.run_attempt }}
+          path: cloudflare-output.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  deploy:
+    name: Deploy workshop
+    needs: package
+    if: >-
+      github.event_name == 'push' && github.ref_type == 'branch' &&
+      github.ref_name == github.event.repository.default_branch &&
+      vars.ENABLE_WORKSHOP_DEPLOY == 'true' && !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: workshop
+    concurrency:
+      group: clinic-workshop-deploy
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.package.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: npm ci --no-audit --no-fund
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: worker-${{ github.run_id }}-${{ needs.package.outputs.attempt }}
+          digest-mismatch: error
+      - name: Verify the current default branch and the Worker build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          current=$(gh api "repos/$GITHUB_REPOSITORY/commits/heads/$GITHUB_REF_NAME" --jq .sha)
+          [[ "$(git rev-parse HEAD)" == "$current" ]]
+          tar -xzf cloudflare-output.tar.gz
+          npm run deploy:check
+      - name: Prepare Cloudflare secrets outside the repository
+        env:
+          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          WORKSHOP_ACCESS: ${{ secrets.WORKSHOP_ACCESS }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CF_TOKEN_SET: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$CLOUDFLARE_ACCOUNT_ID" =~ ^[0-9a-f]{32}$ && "$CF_TOKEN_SET" == true ]]
+          node scripts/worker-secrets.ts
+      - name: Preview and apply Supabase migrations
+        env:
+          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          : "${SUPABASE_ACCESS_TOKEN:?Missing access token}"
+          ./node_modules/.bin/supabase db push --remote="$SUPABASE_PROJECT_REF" --dry-run --skip-vault --yes
+          ./node_modules/.bin/supabase db push --remote="$SUPABASE_PROJECT_REF" --skip-vault --yes
+      - name: Deploy the verified Cloudflare Worker
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: ./node_modules/.bin/cf deploy --prebuilt --secrets-file "$RUNNER_TEMP/workshop-secrets.json"
+      - if: always()
+        name: Remove temporary secrets
+        run: rm -f "$RUNNER_TEMP/workshop-secrets.json"
+
+  publish:
+    name: Publish GitHub Release
+    needs: package
+    if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v') && !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: clinic-kit-${{ github.run_id }}-${{ needs.package.outputs.attempt }}
+          path: dist
+          digest-mismatch: error
+      - name: Verify the tag and publish the tested ZIP
+        shell: bash
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TESTED_COMMIT: ${{ needs.package.outputs.commit }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          file="clinic-booking-kit-$tag.zip"
+          [[ -f "$file" && -f "$file.sha256" ]]
+          [[ "$(sha256sum "$file")" == "$(cat "$file.sha256")" ]]
+          current=$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$tag" --jq .sha)
+          [[ "$current" == "$TESTED_COMMIT" ]]
+          gh release create "$tag" "$file" "$file.sha256" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "Clinic Booking Kit $tag" \
+            --notes "講座用の体験版です。$file を展開して README.md を開いてください。実際の患者情報は使わないでください。" \
+            --generate-notes

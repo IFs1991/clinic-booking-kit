@@ -1,0 +1,5 @@
+# 講座専用プロジェクトを指定してください。コピー先 .dev.vars はコミットしません。
+SUPABASE_URL="https://YOUR_PROJECT_REF.supabase.co"
+SUPABASE_SECRET_KEY="sb_secret_REPLACE_ME"
+# npm run seats -- 1 24 で作った worker.txt の内容をシングルクォートの内側に貼り付けます。
+WORKSHOP_ACCESS='REPLACE_WITH_WORKER_JSON'

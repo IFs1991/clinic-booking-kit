@@ -1,0 +1,12 @@
+project_id = "clinic-booking-kit"
+
+[api]
+enabled = true
+schemas = ["public"]
+max_rows = 1000
+
+[db]
+major_version = 17
+
+[db.seed]
+enabled = false
