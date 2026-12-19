@@ -10,9 +10,11 @@
   },
   "scripts": {
     "dev": "cf dev",
+    "demo": "node scripts/demo.ts",
     "start": "cf dev",
-    "typecheck": "tsc -p tsconfig.json && tsc -p web/tsconfig.json && tsc -p scripts/tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p web/tsconfig.json && tsc -p scripts/tsconfig.json && tsc -p tests/tsconfig.json",
     "test": "node --test \"tests/*.test.ts\"",
+    "test:browser": "node --test tests/browser.ts",
     "build": "cf build",
     "deploy:check": "cf deploy --prebuilt --dry-run",
     "check": "npm run typecheck && npm test && npm run build && npm run deploy:check",

@@ -2,7 +2,11 @@ import type { Env } from '../cloudflare.config.ts'
 import config from '../clinic.json' with { type: 'json' }
 import { BookingError, scheduleFor, validateDate } from './booking.ts'
 import { identify, readWorkshop } from './access.ts'
-import { supabase } from './supabase.ts'
+import { supabase, type Send } from './supabase.ts'
+
+type WorkerBindings = Omit<Env, 'ASSETS'> & {
+  ASSETS: { fetch(request: Request): Promise<Response> }
+}
 
 const headers = {
   'Cache-Control': 'private, no-store',
@@ -19,7 +23,13 @@ const json = (status: number, data: unknown) => Response.json(data, {status, hea
 const throttled = () => Response.json({error:'操作が集中しています。1分後に再度お試しください。'},
   {status:429,headers:{...headers,'Retry-After':'60'}})
 
-async function input(req: Request, fields: string[]): Promise<Record<string, string>> {
+function matchesFields<K extends string>(data: unknown, fields: K[]): data is Record<K, string> {
+  return typeof data === 'object' && data !== null && !Array.isArray(data) &&
+    Object.keys(data).length === fields.length && fields.every(k => Object.hasOwn(data, k)) &&
+    Object.values(data).every((v: unknown) => typeof v === 'string')
+}
+
+async function input<K extends string>(req: Request, fields: K[]): Promise<Record<K, string>> {
   if (req.headers.get('Content-Type')?.split(';')[0] !== 'application/json' ||
       req.headers.get('X-Clinic-Demo') !== '1' ||
       req.headers.get('Origin') !== new URL(req.url).origin) {
@@ -40,15 +50,14 @@ async function input(req: Request, fields: string[]): Promise<Record<string, str
     bytes.set(value, size)
     size += value.length
   }
-  let data
-  try { data = JSON.parse(new TextDecoder().decode(bytes.subarray(0,size))) }
+  let data: unknown
+  try { data = JSON.parse(new TextDecoder('utf-8', {fatal:true}).decode(bytes.subarray(0,size))) }
   catch { throw invalid }
-  if (!data || typeof data !== 'object' || Object.keys(data).length !== fields.length ||
-      !fields.every(k => typeof data[k] === 'string')) throw invalid
+  if (!matchesFields(data, fields)) throw invalid
   return data
 }
 
-export async function handle(req: Request, env: Env, send: typeof fetch = fetch, now = () => new Date()) {
+export async function handle(req: Request, env: WorkerBindings, send: Send = fetch, now = () => new Date()) {
   try {
     const url = new URL(req.url)
     const local = ['localhost','127.0.0.1','[::1]'].includes(url.hostname)
@@ -96,8 +105,8 @@ export async function handle(req: Request, env: Env, send: typeof fetch = fetch,
       return json(200, schedule.slots(day, service, await db.list(day, true)))
     }
     if (req.method === 'POST' && path === '/api/bookings') {
-      const data = await input(req, ['date','time','serviceId'])
-      return json(201, await db.create(schedule.prepare(data.date, data.time, data.serviceId)))
+      const {date, time, serviceId, quote} = await input(req, ['date','time','serviceId','quote'])
+      return json(201, await db.create(schedule.prepare(date, time, serviceId, quote)))
     }
     if (req.method === 'POST' && path === '/api/cancel') {
       const data = await input(req, ['id'])

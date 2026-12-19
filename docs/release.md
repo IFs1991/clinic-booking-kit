@@ -14,7 +14,7 @@
 
 - 空の練習用Supabaseプロジェクトを作成します。Data APIを有効にし、`public` スキーマを対象にします。標準URL `https://<20文字のproject ref>.supabase.co` を使います。
 - Cloudflareは、講座用に使えるアカウントと Workers の配信先を用意します。既存のWorkerと重ならない名前を [cloudflare.config.ts](../cloudflare.config.ts) の `worker.name` に指定します。初期値は `clinic-booking-kit` です。
-- GitHubリポジトリを利用する場合、ブランチやタグを送る前に `git remote -v` で対象を確認してください。配布したGitリポジトリにはリモートURLを登録していません。
+- `git clone` した場合は通常、取得元が `origin` になります。ブランチやタグを送る前に `git remote -v` で対象を確認してください。配布ZIPには Git 履歴もリモート設定も含まれません。自分の環境で自動デプロイを試す場合は、自分のフォークで設定します。
 
 ## 2. 初回のDB設定
 
@@ -75,7 +75,7 @@ GitHub Actionsを有効にし、Environment `workshop` を作成します。デ�
 
 | 操作 | 結果 |
 | --- | --- |
-| ブランチにpush、PR、手動の Run workflow | 3 OSの型検査とテスト、独立したPostgreSQL 17のSQL検証、教材ZIP作成、展開後の再テスト、Workersビルド・dry-run |
+| ブランチにpush、PR、手動の Run workflow | 3 OSの型検査とテスト、独立したPostgreSQL 17のSQL検証、教材ZIP作成、展開後の再テスト、Chromeでの画面検証、Workersビルド・dry-run |
 | 既定ブランチにpushし、自動デプロイが有効 | 上記が全て成功したら、最新コミットと設定を照合。Supabaseの変更を事前確認・適用し、検証済みのWorkersビルドを配備 |
 | 既定ブランチの履歴上にあるコミットの `vX.Y.Z` タグをpush | タグと `package.json` のバージョン一致を検査し、ZIPとSHA-256をGitHub Releasesに登録。クラウドへの再デプロイは行わない |
 

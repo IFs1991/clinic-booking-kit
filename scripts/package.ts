@@ -2,15 +2,21 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, URL } from 'node:url'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 process.chdir(root)
-const git = (...args: string[]) => execFileSync('git', args, {encoding: 'utf8'}).trim()
+const rawGit = (...args: string[]) => execFileSync('git', args, {encoding: 'utf8'})
+const git = (...args: string[]) => rawGit(...args).trim()
 const files = [
   '.gitattributes', '.gitignore', '.nvmrc', '.github/workflows/check.yml',
   'README.md', 'CONTRIBUTING.md', 'LICENSE', 'package.json', 'clinic.json',
-  'docs/design.md', 'docs/workshop.md', 'docs/release.md',
+  'CHANGELOG.md', 'CODE_OF_CONDUCT.md', 'SECURITY.md',
+  '.github/ISSUE_TEMPLATE/bug_report.yml', '.github/ISSUE_TEMPLATE/feature_request.yml',
+  '.github/ISSUE_TEMPLATE/config.yml', '.github/pull_request_template.md',
+  'scripts/demo.ts', 'scripts/local-db.ts', 'tests/tsconfig.json',
+  'tests/demo.test.ts', 'tests/browser.ts', 'tests/browser-flow.ts',
+  'docs/design.md', 'docs/workshop.md', 'docs/release.md', 'docs/対応環境.md',
   'index.html', 'public/style.css', 'public/hills.svg', 'public/mark.svg',
   'web/app.ts', 'web/tsconfig.json', 'tsconfig.json', 'package-lock.json',
   'src/access.ts', 'scripts/seats.ts', 'src/booking.ts', 'src/supabase.ts', 'src/worker.ts', 'scripts/package.ts',
@@ -25,7 +31,8 @@ const files = [
 function build() {
   if (git('rev-parse', '--show-prefix') !== '') throw Error('教材のルートをGitリポジトリにしてください。')
   const commit = git('rev-parse', '--verify', 'HEAD')
-  const {version} = JSON.parse(git('show', commit + ':package.json'))
+  const pkg: unknown = JSON.parse(git('show', commit + ':package.json'))
+  const version = pkg && typeof pkg === 'object' && 'version' in pkg ? pkg.version : null
   if (typeof version !== 'string' || !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)) {
     throw Error('package.json の version を 0.3.0 のように指定してください。')
   }
@@ -37,8 +44,9 @@ function build() {
   if (git('status', '--porcelain', '--untracked-files=no')) {
     throw Error('追跡中のファイルに未コミットの変更があります。配布前に内容を確認してください。')
   }
-  const tracked = git('ls-tree', '-r', '--full-tree', commit).split('\n')
-  const actual = tracked.map(row => row.split('\t')[1])
+  // -z で日本語・タブを含むファイル名を引用せずに読み取る。
+  const tracked = rawGit('ls-tree', '-rz', '--full-tree', commit).split('\0').filter(Boolean)
+  const actual = tracked.map(row => row.slice(row.indexOf('\t') + 1))
   const missing = files.filter(f => !actual.includes(f))
   const unexpected = actual.filter(f => !files.includes(f))
   if (missing.length || unexpected.length || tracked.some(row => !/^100(644|755) blob /.test(row))) {

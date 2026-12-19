@@ -111,6 +111,7 @@ jobs:
           cd "$RUNNER_TEMP/clinic-booking-kit"
           npm ci --no-audit --no-fund
           npm run check
+          npm run test:browser
           tar -czf "$GITHUB_WORKSPACE/cloudflare-output.tar.gz" .cloudflare/output/v1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -228,5 +229,13 @@ jobs:
           [[ "$current" == "$TESTED_COMMIT" ]]
           gh release create "$tag" "$file" "$file.sha256" \
             --repo "$GITHUB_REPOSITORY" --verify-tag --title "Clinic Booking Kit $tag" \
-            --notes "講座用の体験版です。$file を展開して README.md を開いてください。実際の患者情報は使わないでください。" \
+            --notes "鍼灸院・整骨院の予約を題材にした学習用OSSです。実際の患者情報は使用しないでください。
+
+          ### 手元で試す
+
+          1. $file を展開し、Node.js 24 を用意します。
+          2. package.json があるフォルダで \`npm ci\`、続けて \`npm run demo\` を実行します。
+          3. http://127.0.0.1:5173 を開きます。予約は終了時に消えます。
+
+          [変更点](https://github.com/$GITHUB_REPOSITORY/blob/$tag/CHANGELOG.md) · [セットアップ手順](https://github.com/$GITHUB_REPOSITORY/blob/$tag/README.md)" \
             --generate-notes

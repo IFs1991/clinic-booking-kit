@@ -5,7 +5,7 @@ export type Clinic = {
 }
 export type Booking = {
   id: string, code: string, date: string, time: string, end: string,
-  serviceId: string, serviceName: string, status: 'booked' | 'cancelled'
+  serviceId: string, serviceName: string, price: number, status: 'booked' | 'cancelled'
 }
 export type Slot = { time: string, end: string, available: boolean }
 
@@ -46,16 +46,23 @@ function checkConfig(input: unknown): asserts input is Clinic {
     throw new Error('services の ID・名称・施術時間・料金と、IDの重複を確認してください。')
 }
 
-export function validateDate(date: string): void {
+export function isDate(date: unknown): date is string {
   const instant = typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) && !date.startsWith('0000')
     ? Date.parse(date + 'T00:00:00Z') : NaN
-  if (!Number.isFinite(instant) || new Date(instant).toISOString().slice(0, 10) !== date)
-    throw new BookingError(400, '日付を YYYY-MM-DD で指定してください。')
+  return Number.isFinite(instant) && new Date(instant).toISOString().slice(0, 10) === date
+}
+
+export function validateDate(date: string): void {
+  if (!isDate(date)) throw new BookingError(400, '日付を YYYY-MM-DD で指定してください。')
 }
 
 export function scheduleFor(config: unknown, now: () => Date = () => new Date()) {
   checkConfig(config)
   const clinic = structuredClone(config)
+  // 確認画面との照合には公開項目だけを使う。予約時の料金・時間は常にサーバーで決める。
+  const services = clinic.services.map(({ id, name, minutes, price }) => ({
+    id, name, minutes, price, quote: JSON.stringify([id, name, minutes, price]),
+  }))
 
   function calendar(instant: Date) {
     // UTC+9 にずらし、実行環境のタイムゾーンによる日付のずれを防ぐ。
@@ -67,15 +74,15 @@ export function scheduleFor(config: unknown, now: () => Date = () => new Date())
 
   function info() {
     const days = calendar(now())
-    return { name: clinic.name, services: structuredClone(clinic.services), today: days[0]!.date, days }
+    const [today] = days
+    if (!today) throw new Error('本日の日付を取得できませんでした。')
+    return { name: clinic.name, services: structuredClone(services), today: today.date, days }
   }
 
-  function schedule(date: string, serviceId: string, busy: Booking[]) {
+  function schedule(date: string, service: Service, busy: Booking[]) {
     const instant = now()
     const day = calendar(instant).find(d => d.date === date)
     if (!day) throw new BookingError(400, '本日から14日間の日付を選んでください。')
-    const service = clinic.services.find(s => s.id === serviceId)
-    if (!service) throw new BookingError(400, 'メニューを選んでください。')
     const active = busy.filter(b => b.date === date && b.status === 'booked')
     const slots: Slot[] = []
     for (const [from, to] of day.open ? clinic.hours : []) {
@@ -88,20 +95,25 @@ export function scheduleFor(config: unknown, now: () => Date = () => new Date())
         slots.push({ time, end, available })
       }
     }
-    return { service, slots }
+    return slots
   }
 
-  function prepare(date: string, time: string, serviceId: string) {
+  function prepare(date: string, time: string, serviceId: string, quote: string) {
+    const service = services.find(s => s.id === serviceId)
+    if (!service || service.quote !== quote)
+      throw new BookingError(409, 'メニューが変更されました。最新の内容を確認して選び直してください。')
     // 直前に別の予約が入る場合もあるため、重複の最終判定はDBの排他制約で行う。
-    const { service, slots } = schedule(date, serviceId, [])
-    const slot = slots.find(s => s.time === time)
+    const slot = schedule(date, service, []).find(s => s.time === time)
     if (!slot) throw new BookingError(400, '営業時間内の予約枠を選んでください。')
     if (!slot.available) throw new BookingError(409, 'この枠は予約できません。別の時間を選んでください。')
     return { date, time, end: slot.end, serviceId, serviceName: service.name, price: service.price }
   }
 
-  return {
-    info, prepare,
-    slots: (date: string, serviceId: string, busy: Booking[]) => schedule(date, serviceId, busy).slots,
+  function slots(date: string, serviceId: string, busy: Booking[]) {
+    const service = services.find(s => s.id === serviceId)
+    if (!service) throw new BookingError(400, 'メニューを選んでください。')
+    return schedule(date, service, busy)
   }
+
+  return { info, prepare, slots }
 }

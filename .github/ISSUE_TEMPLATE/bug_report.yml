@@ -1,0 +1,36 @@
+name: 不具合の報告
+description: 予約画面や台帳、セットアップ、実習手順で起きた問題を報告します。
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **この報告は公開されます。** 架空のデータを使い、患者情報、パスワード、秘密鍵、認証ファイルを本文や画像に含めないでください。
+        脆弱性の疑いがある場合は [非公開の報告窓口](https://github.com/IFs1991/clinic-booking-kit/security/advisories/new) を利用してください。
+  - type: textarea
+    id: steps
+    attributes:
+      label: 再現手順
+      description: 変更した設定、選んだメニューや時刻、操作の順番を教えてください。
+      placeholder: |
+        1. 予約のない翌営業日に、10時から45分の施術を予約する。
+        2. 台帳でその予約を取り消し、同じ日時を選び直す。
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期待した結果
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 実際の結果
+      description: エラーが出た場合は、個人情報や認証情報を除いた該当箇所だけを記載してください。
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: 利用環境
+      description: 分かる範囲で、教材のバージョン、OS、ブラウザ、手元で実行した場合は Node.js のバージョンを教えてください。

@@ -1,0 +1,4 @@
+contact_links:
+  - name: 脆弱性を非公開で報告する
+    url: https://github.com/IFs1991/clinic-booking-kit/security/advisories/new
+    about: 認証や台帳の分離などに関する問題をメンテナーに知らせます。実際の患者情報や秘密鍵は送らないでください。
