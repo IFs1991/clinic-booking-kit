@@ -1,24 +1,33 @@
 # 更新履歴
 
-## [v0.3.0](https://github.com/IFs1991/clinic-booking-kit/releases/tag/v0.3.0)  初回の GitHub リリース
+## v0.4.0 — 実務 OSS スターター＆AI エージェント対応
 
-日本の鍼灸院・整骨院を題材に、予約ルールを実装して検証する学習用キットです。患者情報は扱いません。
+学習教材から「実務でも使える超軽量 OSS 予約システム雛形＋AI エージェントネイティブ基盤」へ再構成しました。
 
-### 手元で体験する
+### アーキテクチャ・認証・実務機能
 
-- Node.js 24 で `npm ci`、`npm run demo` の順に実行すると、練習用の台帳と予約画面を使えます。クラウドの契約は不要です。
-- [4時間の実習](docs/workshop.md)で、受付時間の変更、二重予約の防止、キャンセル後の再予約を確認できます。
+- **プラガブル認証モデル（`public` / `workshop`）**: 既定を「公開予約フォーム＋セルフキャンセル（一度限りの暗号トークン `cancelToken`）＋Bearer 認証の管理台帳（`ADMIN_API_TOKEN`）」へ移行。多人数ハンズオン用の `workshop` モードもオプションとして維持。
+- **設定モデルの拡張（[clinic.schema.json](clinic.schema.json) 付き）**: `timezone`（任意の IANA タイムゾーン）、`locale`、`currency`、`bookingWindowDays`（1〜90日）、`leadTimeMinutes`、`weekdayHours`（曜日別営業時間）、`closedDates`（臨時休診日）、`bufferMinutes`（施術後バッファ）に対応。
+- **DB・API 強化（マイグレーション `20261220000000_starter_features.sql`）**:
+  - 顧客情報（任意の `customerName`, `customerContact`, `notes`）と `cancelled_at` を追加。公開空き確認 `clinic_busy_range` からは PII を一切返却しない分離設計。
+  - 予約作成時の `Idempotency-Key` による冪等リトライ、予約番号衝突時の自動リトライ、過去予約のキャンセル禁止、管理台帳のページネーション（1,000 件上限問題の解消）を実装。
+  - `GET /api/availability` を追加し、初回表示時の最大 14 回直列 N+1 リクエストを 1 リクエストへ削減。
+  - `GET /api/health`、非同期 HMAC-SHA256 署名付き Webhook（`WEBHOOK_URL` / `WEBHOOK_SECRET`）、ローカル/セルフホスト Supabase・カスタムドメイン接続に対応。
 
-### 講座と予約の動作
+### AI エージェント対応
 
-- 講座用サイトでは、期限付きの席ごとに予約を分離します。別の席は同じ時間帯を予約できます。
-- 料金・時間・名称が確認時点から変わった場合は保存前に再確認を求めます。完了画面には保存された内容を表示します。
-- 空き枠の更新中も完了画面を操作できます。通信の中断で結果が不明な場合は台帳の確認を案内します。
+- ステートレス **MCP（Model Context Protocol）JSON-RPC 2.0 エンドポイント**（`POST /api/mcp`）を追加。公開予約ツール 5 種と管理者ツール 2 種を提供。
+- **OpenAPI 3.1 仕様**（`GET /api/openapi.json`）と **`GET /llms.txt`**、機械可読エラーコード（`ErrorCode`）を追加。
+- AI コーディングエージェント向けガイド [AGENTS.md](AGENTS.md) と連携ガイド [docs/ai-agents.md](docs/ai-agents.md) を追加。
 
-### 開発と配布
+### OSS 基盤・DX・品質
 
-- テストコードを型検査の対象とし、Chrome の画面操作と PostgreSQL の同時予約を CI で検証します。
-- 日本語のファイル名を含む教材 ZIP と検証用 SHA-256 を配布します。
-- Issue とプルリクエストのテンプレート、[参加手順](CONTRIBUTING.md)、[非公開報告の案内](SECURITY.md)を追加しました。
+- 共通型・バリデータを `src/shared/` へ統合し、`scripts/demo.ts` を Vite バンドラ＋動的 `public/` 配信へ刷新。
+- 5xx / PostgREST / Webhook 失敗時の PII・秘密情報フリー構造化 JSON ログ（`src/logger.ts`）を導入。
+- Biome（`npm run lint` / `npm run format`）、`.editorconfig`、`.github/dependabot.yml`、`package.json` OSS メタデータを追加。
+- `scripts/package.ts` の全ファイル手動ホワイトリストを廃止し、`.gitattributes`＋秘密ファイル検出ベースの `git archive` へ移行。
+- `docs/対応環境.md` を `docs/compatibility.md` に改名し、フロントエンドの任意日数ページング・`handle()` の設定 DI を整備。
 
-旧教材を利用中の講師は[移行手順](docs/release.md)を確認してください。旧版の共通パスワードは使用できません。
+## v0.3.0 — 初回の GitHub リリース
+
+日本の鍼灸院・整骨院を題材に、予約ルールを実装して検証する学習用キット（PGlite 体験版、GiST 排他制約、席別 Basic 認証、CI/CD 配布）として初公開。

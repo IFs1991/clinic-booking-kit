@@ -4,19 +4,34 @@ const config = defineConfig({
   worker: {
     name: 'clinic-booking-kit',
     entrypoint: './src/worker.ts',
-    compatibilityDate: '2026-12-19',
+    compatibilityDate: '2026-12-20',
     assets: { runWorkerFirst: true },
+    // Tip: Place the Worker near your Supabase region in production, e.g.:
+    // placement: { mode: 'targeted', region: 'aws:ap-northeast-1' },
+    // or placement: { mode: 'smart' },
     env: {
       ASSETS: bindings.assets(),
       SUPABASE_URL: bindings.secret(),
       SUPABASE_SECRET_KEY: bindings.secret(),
+      // Production starter mode: Bearer token for admin endpoints (/api/admin/* & admin MCP tools).
+      ADMIN_API_TOKEN: bindings.secret(),
+      // Optional opt-in workshop mode: JSON config produced by `npm run seats`.
       WORKSHOP_ACCESS: bindings.secret(),
-      AUTH_LIMIT: bindings.rateLimit({ namespace:'61031', simple:{limit:60, period:60} }),
-      READ_LIMIT: bindings.rateLimit({ namespace:'61032', simple:{limit:120, period:60} }),
-      WRITE_LIMIT: bindings.rateLimit({ namespace:'61033', simple:{limit:20, period:60} }),
+      // Optional webhook notification target & HMAC-SHA256 signing secret.
+      WEBHOOK_URL: bindings.secret(),
+      WEBHOOK_SECRET: bindings.secret(),
+      // Optional overrides: 'public' | 'workshop', custom tenant UUID, comma-separated allowed CORS origins.
+      AUTH_MODE: bindings.text(''),
+      DEFAULT_WORKSPACE_ID: bindings.text(''),
+      ALLOWED_ORIGINS: bindings.text(''),
+      // Rate limit namespaces are Cloudflare account-scoped numeric IDs.
+      AUTH_LIMIT: bindings.rateLimit({ namespace: '61031', simple: { limit: 60, period: 60 } }),
+      READ_LIMIT: bindings.rateLimit({ namespace: '61032', simple: { limit: 120, period: 60 } }),
+      WRITE_LIMIT: bindings.rateLimit({ namespace: '61033', simple: { limit: 20, period: 60 } }),
     },
     observability: {
-      enabled: true, redactQueryString: true,
+      enabled: true,
+      redactQueryString: true,
       traces: { enabled: true, headSamplingRate: 0.1 },
     },
   },

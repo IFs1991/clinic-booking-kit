@@ -1,73 +1,66 @@
-# 予約ルールとデータ設計
+# 予約ルール・セキュリティ・データ設計
 
-架空の院1つにつき施術者は1人で、予約には日本時間を使います。講座では受講者ごとに院を割り当て、Supabaseプロジェクトを共用しても台帳と空き枠を分けます。
+## 1. アーキテクチャ概要
 
-## 手元と講座で共通の仕組み
+Clinic Booking Kit は **Browser / AI Agent → Cloudflare Worker → Supabase PostgREST RPC → PostgreSQL** のシンプルな 3 層構成です。ブラウザには DB 秘密鍵を一切渡さず、すべての予約ルール計算・認証・入力検証を Worker と PostgreSQL で二重に担保します。
 
-| 起動方法 | 利用する席 | 台帳 |
-| --- | --- | --- |
-| `npm run demo` | このPCの全タブで同じ1席を自動使用 | メモリ上のPGlite。終了すると予約と取消履歴が消える |
-| 講師のHTTPS URL、または `npm run dev` | 発行されたユーザー名とパスワードでログイン | 接続先のSupabase。サーバーの再起動後も予約が残る |
+```
+Browser / AI Agent (REST or MCP)
+  └─▶ Cloudflare Worker (src/worker.ts)
+        ├─ 認証・テナント解決 (src/auth.ts)
+        ├─ 予約ルール・タイムゾーン・quote 検証 (src/booking.ts)
+        ├─ MCP / OpenAPI / llms.txt (src/mcp.ts, src/openapi.ts)
+        ├─ 非同期 Webhook 通知 via ctx.waitUntil (src/notify.ts)
+        └─ Supabase PostgREST RPC (src/supabase.ts)
+              └─ PostgreSQL (RLS + SECURITY DEFINER + GiST 排他制約 + Advisory Lock)
+```
 
-ローカル体験版では [scripts/demo.ts](../scripts/demo.ts) が `127.0.0.1` でリクエストを受け、1席分の認証情報を付けてWorkerと同じ処理を呼び出します。[scripts/local-db.ts](../scripts/local-db.ts) は起動時に同じマイグレーションを実行し、台帳の読み書きにはPGlite上の同じSQL関数を使います。外部DBへの接続、個別ログインの操作、Cloudflareの回数制限はこの体験版では検証できません。
+## 2. 認証・認可モデル（プラガブル構成）
 
-## 講座で予約を確定するまで
+| モード | 有効化条件 | 公開予約フォーム・空き枠 | 予約キャンセル | 管理台帳・管理操作 |
+| --- | --- | --- | --- | --- |
+| `public`（既定・スターター） | `ADMIN_API_TOKEN` を設定（または `AUTH_MODE=public`） | 認証不要（IP 単位レート制限） | 作成時に返る一度限りの `cancelToken`（SHA-256 ハッシュ照合） | `Authorization: Bearer <ADMIN_API_TOKEN>`（定数時間検証） |
+| `workshop`（講座用オプション） | `WORKSHOP_ACCESS` を設定し `ADMIN_API_TOKEN` 未設定（または `AUTH_MODE=workshop`） | 席ごとの Basic 認証（期限・無効化あり） | ログイン中の席で操作可 | 同一席の独立ワークスペースを操作可 |
 
-1. ブラウザで個別のユーザー名（例：`seat001`）とパスワードを入力します。Cloudflare Worker は画面とAPIの両方でBasic認証を行い、有効期限と利用停止の指定を確認します。
-2. Viteがビルドする [web/app.ts](../web/app.ts) はブラウザで動き、同じサイトの `/api/` にだけ問い合わせます。
-3. [src/worker.ts](../src/worker.ts) がリクエストを受け取り、[clinic.json](../clinic.json) の設定を [src/booking.ts](../src/booking.ts) に渡します。予約できる枠は休診日・営業時間・施術時間と現在時刻から計算します。
-4. Workerは認証したアカウントと講座の秘密情報から、台帳の識別子（UUID）を導きます。受講者がブラウザから台帳を指定することはできません。
-5. [src/supabase.ts](../src/supabase.ts) がSupabaseのデータAPI（PostgREST）を通じ、識別子を `p_workspace` に指定してデータベース関数（RPC）を呼びます。終了時刻・メニュー名・料金はWorkerが決めます。
+- **AI エージェント対応の CSRF 設計**:
+  - `public` モードではブラウザが自動付与する認証情報（Cookie / Basic 認証）を持たないため、非ブラウザクライアント（AI エージェント、MCP クライアント、`curl`）は `Origin` ヘッダなしでそのまま呼び出せます。ブラウザ由来の `Origin` ヘッダが存在する場合のみ同一オリジン（または `ALLOWED_ORIGINS`）を検証します。
+  - `workshop` モードでは Basic 認証がブラウザに保持されるため、従来どおり同一 `Origin`＋カスタムヘッダ（`X-Clinic-Request: 1`）を必須とします。
 
-| 操作 | リクエスト | 動作 |
-| --- | --- | --- |
-| 初期表示 | `GET /api/clinic` | 院名、各メニューと照合用の文字列 `quote`、今日から14日分のカレンダーを取得 |
-| 日時の選択 | `GET /api/slots?date=YYYY-MM-DD&serviceId=regular` | その日の確定済み予約を参照し、過去や重複した枠を選択不可にする |
-| 確定 | `POST /api/bookings` | 日付・開始時刻・メニューID・`quote` を検証し、予約を1件登録 |
-| 台帳 | `GET /api/bookings?date=YYYY-MM-DD` | 取消履歴も含め、その日の予約を開始時刻順に表示 |
-| 取消 | `POST /api/cancel` | 指定の予約IDが確定中なら状態を `cancelled` に変えて枠を解放 |
+## 3. API エンドポイント
 
-## 確認画面を開いている間にメニューが変わったら
+| 操作 | エンドポイント | 権限 | 概要 |
+| --- | --- | --- | --- |
+| 稼働確認 | `GET /api/health` | Public | ステータス・バージョン・認証モード・タイムゾーン |
+| AI 向け発見 | `GET /llms.txt` / `GET /api/openapi.json` | Public | エージェント向け手順書と OpenAPI 3.1 仕様 |
+| 店舗情報 | `GET /api/clinic` | Public | 院名、タイムゾーン、通貨、受付期間、メニュー＋`quote` |
+| 期間空き状況 | `GET /api/availability?serviceId=...` | Public | 予約可能期間全体の空き枠数を **1 クエリ** で返却（N+1 回避、PII ゼロ） |
+| 日別空き枠 | `GET /api/slots?date=YYYY-MM-DD&serviceId=...` | Public | 指定日の開始時刻一覧（PII ゼロ） |
+| 予約作成 | `POST /api/bookings` | Public | `date`, `time`, `serviceId`, `quote`＋任意顧客情報。`Idempotency-Key` 対応。完了時に `cancelToken` を一度だけ返却 |
+| セルフキャンセル | `POST /api/bookings/cancel` | Public (`cancelToken`) | トークン照合で未来の予約をキャンセル |
+| 管理台帳 | `GET /api/admin/bookings?date=YYYY-MM-DD&limit=50&offset=0` | Admin (`Bearer`) | 顧客情報・キャンセル履歴を含むページネーション付き台帳 |
+| 管理キャンセル | `POST /api/admin/bookings/cancel` | Admin (`Bearer`) | 予約 UUID 指定で未来の予約をキャンセル |
+| MCP | `POST /api/mcp` | Public / Admin (`Bearer`) | ステートレス MCP JSON-RPC 2.0 ツール実行 |
 
-たとえば10時から60分・7,500円の施術を選んだ後、同じメニューが75分・8,500円に変更されたとします。画面で確認した内容と違うまま予約が入るのを防ぐため、ブラウザはメニューを読み込んだときの `quote` をそのまま返します。
+## 4. データ整合性・二重予約防止・冪等性
 
-予約のリクエスト本文は `date`、`time`、`serviceId`、`quote` の4項目で、全て文字列です。項目の不足・追加や型の誤りにはHTTP 400を返します。Workerは現在のメニューID、名称、所要時間、料金から作った文字列と `quote` を照合します。条件が変わった場合やメニューが削除された場合は、DBに書き込む前にHTTP 409を返します。画面は最新のメニューと空き枠を取得し、利用者に選び直しを求めます。
+1. **サーバー主導の条件確定（`quote` 照合）**:
+   - 画面表示から確定までの間にメニュー料金・時間・名称・バッファが変わった場合、`quote` 不一致により DB 書き込み前に `409 QUOTE_STALE` を返却します。
+   - 確定済み予約には時点スナップショット（`service_name`, `price`, `start_time`, `end_time`）を保存するため、後からメニュー改定しても過去予約は壊れません。
+2. **施術後バッファ（`bufferMinutes`）**:
+   - `bufferMinutes > 0` を設定したメニューは、`[start_time, start_time + minutes + bufferMinutes)` を予約区間として PostgreSQL の排他制約で一体確保します。
+3. **二重予約の最終防御（GiST + Advisory Lock）**:
+   - `clinic_no_overlap` GiST 排他制約が同一 `workspace_id` かつ `status = 'booked'` の `[start_time, end_time)` 重複を SQLSTATE `23P01` で拒否し、Worker が `409 SLOT_CONFLICT` に変換します。
+   - 挿入前に `pg_advisory_xact_lock(hashtextextended(p_workspace::text, p_date - date '2000-01-01'))` で同一台帳・同日の書き込みを直列化し、GiST 同時挿入デッドロックを回避します。
+4. **冪等リトライ（`Idempotency-Key`）**:
+   - `(workspace_id, idempotency_key)` の部分ユニークインデックスにより、同一キー＋同一内容での再送は既存予約を安全に返却します（REST は `200` + `Idempotent-Replayed: true`）。同一キーを別条件で使い回した場合は `409 IDEMPOTENCY_CONFLICT` を返します。
+5. **過去予約の保護**:
+   - `clinic_cancel_booking` / `clinic_cancel_by_token` はクリニックのタイムゾーン上の現在時刻より前の予約に対するキャンセルを `409 PAST_BOOKING_CANCEL_FORBIDDEN` で拒否し、実績履歴を保護します。
+6. **データベース権限と PII 分離**:
+   - `public.clinic_bookings` は RLS 有効化＋全ロール（`service_role` 含む）のテーブル直接権限を剥奪し、`SECURITY DEFINER SET search_path = ''` の RPC 関数経由のみで操作します。
+   - 公開空き確認用 `clinic_busy_range` は `(date, start_time, end_time)` のみを返し、顧客名・連絡先・メモ・トークンハッシュは DB の外に出ません。
+   - `cancelToken` は SHA-256 ハッシュのみを保存し、平文トークンは作成レスポンス以外で取得できません。
 
-照合が通ると、Workerは現在の設定から終了時刻と料金を計算します。完了画面には台帳に保存した予約番号、メニュー名、料金、日時が表示されます。通信が途切れて確定結果が分からないときは、再操作の前に対象日の台帳を確認します。
+## 5. 可観測性と非同期 Webhook
 
-## 台帳の1行
-
-| PostgreSQLの列 | 例 | 意味 |
-| --- | --- | --- |
-| workspace_id | UUID | この予約が属する受講者の台帳 |
-| id | UUID | 内部で予約を識別するキー |
-| code | 41C9D47051 | 画面で照合する予約番号 |
-| date | 2027-02-01 | 日本時間の施術日 |
-| start_time / end_time | 10:00 / 10:45 | 予約時に確定した時間帯 |
-| service_id | regular | 予約時に選んだメニューのID |
-| service_name / price | 鍼灸施術 / 5500 | 予約時点の名称と料金 |
-| status | booked / cancelled | 確定または取消済み |
-| created_at | 2027-01-30 09:00:00+09 | 予約を登録した日時 |
-
-Supabaseに保存した予約は、後から施術時間や料金を変更しても予約時の内容を保ちます。台帳で履歴をたどれるよう、キャンセルしても行を残します。
-
-## 同じ台帳で同時に確定したら
-
-10時から45分の施術が入ると、10時30分からの別メニューは15分重なります。10時45分開始なら重なりません。ただし画面で選べる開始時刻は `stepMinutes` の設定にも従います。
-
-同じアカウントの2つのタブに同じ空き枠が表示された場合、画面だけでは重複を防げません。[台帳を分離するマイグレーション](../supabase/migrations/20261219010000_workshop_scope.sql) では `tsrange` で開始を含み終了を含まない時間帯 `[開始, 終了)` を表し、**同一の台帳で** `booked` の予約同士が重なる書き込みをGiSTの排他制約で拒否します。
-
-先に確定できた側にはHTTP 201が返ります。競合した側ではPostgreSQLがエラー `23P01` を返し、WorkerがHTTP 409に変換します。画面は空き状況を再取得するので、別の時間を選べます。
-
-## 誰が何を操作できるか
-
-[発行スクリプト](../scripts/seats.ts) は講座ごとにランダムな秘密鍵を生成し、ユーザー名と有効期限を使ってHMAC-SHA256で各人のパスワードを作ります。[認証処理](../src/access.ts) も同じ鍵を使うため、講師用の `worker.txt` が漏れた場合は講座全体の認証情報を再発行し、Workerに反映します。
-
-- **講座参加者** は自分の台帳だけを操作できます。同じアカウントを共有すると、その人も同じ台帳を閲覧・変更できるため、1人ずつ別の認証情報を使います。
-- **Worker** は秘密鍵 `SUPABASE_SECRET_KEY`（`sb_secret_` で始まる値）を使ってPostgRESTに接続します。この鍵をブラウザに送る処理はありません。
-- **PostgreSQL** では行レベルセキュリティ（RLS）を有効にし、`anon`、`authenticated`、`service_role` から予約テーブルへの直接アクセス権を取り除きます。`service_role` はRLSを迂回できるため、この台帳の操作は `clinic_list`、`clinic_book`、`clinic_cancel` の3つの関数に絞ります。各関数はWorkerが渡した台帳の識別子で処理対象を限定します。
-- **秘密情報の管理者** は全台帳にアクセスし得ます。受講者には本人分の認証ファイルのみを渡し、講師用の秘密鍵や設定ファイルは渡しません。
-
-Cloudflare側の制限値は、1分間に1アカウントあたりAPIの読み取り120回、書き込み20回、1つのIPアドレスあたり認証失敗60回です。負荷を抑えるための目安で、厳密な回数の保証には使いません。
-
-ルールの確認には [TypeScriptテスト](../tests/booking.test.ts) を、テーブルの権限・時間の重なり・再予約の検証には [SQLテスト](../tests/sql/booking.sql) を参照してください。
+- [cloudflare.config.ts](../cloudflare.config.ts) で Workers Logs と Traces を有効化し、5xx / PostgREST 障害 / Webhook 失敗時に [src/logger.ts](../src/logger.ts) が秘密情報・PII を除いた構造化 JSON を `console.error` に出力します。
+- `WEBHOOK_URL` を設定すると、`booking.created` / `booking.cancelled` イベントを `ctx.waitUntil` で非同期送信します（`WEBHOOK_SECRET` 設定時は `X-Clinic-Signature: sha256=<hex>` を付与）。

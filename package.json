@@ -1,27 +1,51 @@
 {
   "name": "clinic-booking-kit",
-  "description": "鍼灸院・整骨院の予約教材 | TypeScript, Cloudflare Workers, Supabase",
+  "description": "Lightweight, AI-agent-ready OSS booking system starter | TypeScript, Cloudflare Workers, Supabase, MCP",
   "private": true,
   "type": "module",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "license": "MIT",
+  "author": "Clinic Booking Kit contributors",
+  "homepage": "https://github.com/IFs1991/clinic-booking-kit#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/IFs1991/clinic-booking-kit.git"
+  },
+  "bugs": {
+    "url": "https://github.com/IFs1991/clinic-booking-kit/issues"
+  },
+  "keywords": [
+    "booking",
+    "appointment",
+    "scheduling",
+    "clinic",
+    "cloudflare-workers",
+    "supabase",
+    "postgresql",
+    "mcp",
+    "ai-agents",
+    "typescript"
+  ],
   "engines": {
-    "node": ">=24.0.0"
+    "node": ">=22.19.0"
   },
   "scripts": {
     "dev": "cf dev",
     "demo": "node scripts/demo.ts",
     "start": "cf dev",
+    "lint": "biome check",
+    "format": "biome check --write",
     "typecheck": "tsc -p tsconfig.json && tsc -p web/tsconfig.json && tsc -p scripts/tsconfig.json && tsc -p tests/tsconfig.json",
     "test": "node --test \"tests/*.test.ts\"",
     "test:browser": "node --test tests/browser.ts",
     "build": "cf build",
     "deploy:check": "cf deploy --prebuilt --dry-run",
-    "check": "npm run typecheck && npm test && npm run build && npm run deploy:check",
+    "check": "npm run lint && npm run typecheck && npm test && npm run build && npm run deploy:check",
     "package:zip": "node scripts/package.ts",
     "seats": "node scripts/seats.ts"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.11",
     "@cloudflare/vite-plugin": "2.2.0",
     "@cloudflare/workers-types": "5.20261217.1",
     "@electric-sql/pglite": "0.6.3",

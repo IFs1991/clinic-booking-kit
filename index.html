@@ -12,16 +12,18 @@
 <body>
 <header>
  <div class="wrap head">
-  <div class="brand"><img alt="" width="39" height="39" src="/mark.svg"><span id="name"></span><small id="seat">体験版</small></div>
+  <div class="brand"><img alt="" width="39" height="39" src="/mark.svg"><span id="name"></span><small id="seat" hidden></small></div>
   <nav aria-label="表示の切り替え">
    <button id="formTab" aria-pressed="true">予約フォーム</button>
-   <button id="bookTab" aria-pressed="false">予約台帳</button>
+   <button id="cancelTab" aria-pressed="false">予約のキャンセル</button>
+   <button id="bookTab" aria-pressed="false">管理台帳</button>
   </nav>
  </div>
 </header>
 <main class="wrap">
  <noscript>予約の操作にはJavaScriptが必要です。</noscript>
  <p id="notice" role="alert" hidden></p>
+
  <section id="formPage" hidden>
   <div class="hero">
     <h1>施術のご予約</h1>
@@ -43,9 +45,26 @@
       </div>
      </div>
      <div id="dates" class="dates" role="group" aria-label="予約日"></div>
-     <div class="bar timeBar"><strong>開始時間</strong><span>日本時間</span></div>
+     <div class="bar timeBar"><strong>開始時間</strong><span id="tzLabel"></span></div>
      <div id="slots" class="slots" role="group" aria-label="開始時間"></div>
      <p class="hint" id="slotMessage" role="status"></p>
+    </section>
+    <section>
+     <h2><span>03</span>ご連絡先・メモ（任意）</h2>
+     <div class="fields">
+      <label>
+       <span>お名前</span>
+       <input id="customerName" type="text" maxlength="120" autocomplete="name" placeholder="例：山田 太郎">
+      </label>
+      <label>
+       <span>メールまたは電話番号</span>
+       <input id="customerContact" type="text" maxlength="200" autocomplete="email" placeholder="例：taro@example.com">
+      </label>
+      <label class="full">
+       <span>ご要望・症状メモ</span>
+       <textarea id="notes" rows="2" maxlength="500" placeholder="気になる症状やご要望があればご記入ください"></textarea>
+      </label>
+     </div>
     </section>
    </div>
    <aside>
@@ -58,26 +77,75 @@
      </dl>
      <div class="total"><span>施術料金</span><b id="price"></b></div>
      <button class="primary" id="review" disabled>予約内容を確認 <span aria-hidden="true">→</span></button>
-     <p class="hint">練習用の画面です。実際の予約・決済は発生しません。</p>
+     <p class="hint">確定後に発行されるキャンセル用トークンは大切に保管してください。</p>
     </div>
    </aside>
   </div>
  </section>
 
- <section id="bookPage" hidden>
-  <div class="hero"><h1>予約台帳</h1><p>選んだ日の予約とキャンセルの履歴を確認できます。</p></div>
-  <div class="bar ledgerHead">
-   <div class="picker"><label for="bookDate">表示日</label><input id="bookDate" type="date" min="1000-01-01" max="9999-12-31"><button id="reload">更新</button></div>
-   <strong id="count" role="status"></strong>
+ <section id="cancelPage" hidden>
+  <div class="hero">
+   <h1>予約のキャンセル</h1>
+   <p>予約完了時に発行されたキャンセル用トークンを入力して取り消せます。</p>
   </div>
-  <div id="bookings"></div>
-  <p class="hint">この席で登録したデモ予約だけを表示します。</p>
+  <div class="card">
+   <label for="cancelTokenInput">キャンセル用トークン</label>
+   <div class="inlineForm">
+    <input id="cancelTokenInput" type="text" autocomplete="off" spellcheck="false" placeholder="予約完了時に表示されたトークンを貼り付け">
+    <button id="cancelByTokenBtn" class="danger">予約をキャンセル</button>
+   </div>
+   <p class="hint" id="cancelResult" role="status"></p>
+  </div>
  </section>
- <footer>講座用デモ &nbsp; / &nbsp; 施術者1名 &nbsp; / &nbsp; 実際の患者情報は使用しないでください</footer>
+
+ <section id="bookPage" hidden>
+  <div class="hero"><h1>管理台帳</h1><p>日付ごとの予約状況とキャンセル履歴を確認できます。</p></div>
+  <div id="adminAuthBox" class="card" hidden>
+   <h2>管理者認証</h2>
+   <p class="hint">管理台帳の閲覧・取消には管理者トークン（<code>ADMIN_API_TOKEN</code>）が必要です。</p>
+   <div class="inlineForm">
+    <input id="adminTokenInput" type="password" autocomplete="current-password" placeholder="管理者トークンを入力">
+    <button id="adminLoginBtn" class="primary">台帳を開く</button>
+   </div>
+   <p class="errorText" id="adminAuthError" role="alert"></p>
+  </div>
+  <div id="ledgerContent" hidden>
+   <div class="bar ledgerHead">
+    <div class="picker">
+     <label for="bookDate">表示日</label>
+     <input id="bookDate" type="date" min="1000-01-01" max="9999-12-31">
+     <button id="reload">更新</button>
+     <button id="adminLogoutBtn" hidden>ログアウト</button>
+    </div>
+    <strong id="count" role="status"></strong>
+   </div>
+   <div id="bookings"></div>
+   <div id="ledgerPager" class="bar ledgerPager" hidden>
+    <button id="prevLedger">前のページ</button>
+    <span id="ledgerPageInfo"></span>
+    <button id="nextLedger">次のページ</button>
+   </div>
+  </div>
+ </section>
+
+ <footer>
+  <span>Powered by Clinic Booking Kit</span>
+  <span class="footerLinks">
+   <a href="/api/openapi.json">OpenAPI</a> · <a href="/llms.txt">llms.txt</a>
+  </span>
+ </footer>
 </main>
+
 <dialog id="modal" aria-labelledby="modalTitle">
  <h2 id="modalTitle"></h2>
  <p id="details"></p>
+ <div id="receiptTokenBox" class="tokenBox" hidden>
+  <small>セルフキャンセル用トークン（一度だけ表示されます）</small>
+  <div class="tokenRow">
+   <code id="receiptToken"></code>
+   <button id="copyToken" type="button">コピー</button>
+  </div>
+ </div>
  <p role="alert" id="error"></p>
  <div class="actions">
   <button id="back">戻る</button>

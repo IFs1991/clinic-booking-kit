@@ -1,54 +1,84 @@
-import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import { test } from 'node:test'
 import { URL } from 'node:url'
 import { promisify } from 'node:util'
-import config from '../clinic.json' with {type:'json'}
+import baseConfig from '../clinic.json' with { type: 'json' }
 import { browserScript, createDemo, listen } from '../scripts/demo.ts'
 
-const chrome = process.env.CHROME_PATH || ({
-  win32: 'C:/Program Files/Google/Chrome/Application/chrome.exe',
-  darwin: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  linux: 'google-chrome',
-} as const)[process.platform === 'win32' || process.platform === 'darwin' ? process.platform : 'linux']
+function resolveBrowserPath(): string {
+  if (process.env.CHROME_PATH) return process.env.CHROME_PATH
+  if (process.platform === 'win32') {
+    const candidates = [
+      'C:/Program Files/Google/Chrome/Application/chrome.exe',
+      'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
+      'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+      'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
+    ]
+    return candidates.find((p) => existsSync(p)) ?? candidates[0]
+  }
+  if (process.platform === 'darwin') {
+    return '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+  }
+  return 'google-chrome'
+}
 
-test('実画面での料金変更、再確認、空き枠更新中の台帳表示と取消', async t => {
-  const demo = await createDemo()
+test('実画面での料金変更、再確認、トークン表示、管理台帳ログインと取消', async (t) => {
+  // Inject a cloned config object instead of mutating imported clinic.json.
+  let liveConfig = structuredClone(baseConfig)
+  const demo = await createDemo({
+    adminToken: 'browser-test-admin-token-1234',
+    getConfig: () => liveConfig,
+  })
   t.after(() => demo.close())
+
   const flow = browserScript(readFileSync(new URL('browser-flow.ts', import.meta.url), 'utf8'))
   let finish: () => void = () => {}
-  const done = new Promise<void>(resolve => { finish = resolve })
+  const done = new Promise<void>((resolve) => {
+    finish = resolve
+  })
+  t.after(() => finish())
+
   const statuses: number[] = []
-  const [service] = config.services
-  assert.ok(service)
-  const originalPrice = service.price
-  t.after(() => { service.price = originalPrice; finish() })
-  const server = await listen(async req => {
+  const server = await listen(async (req) => {
     const path = new URL(req.url).pathname
     if (path === '/') {
       const page = await demo.fetch(req)
-      // Chrome は load の完了後にDOMを出力する。テスト終了まで画像の応答を待たせる。
-      const entry = '<script type="module" src="/test/flow.js"></script><img hidden src="/test/wait">'
-      return new Response((await page.text()).replace('</body>', entry + '</body>'), page)
+      const entry =
+        '<script type="module" src="/test/flow.js"></script><img hidden src="/test/wait">'
+      return new Response((await page.text()).replace('</body>', `${entry}</body>`), page)
     }
-    if (path === '/test/flow.js') return new Response(flow, {headers:{'Content-Type':'text/javascript'}})
+    if (path === '/test/flow.js') {
+      return new Response(flow, { headers: { 'Content-Type': 'text/javascript; charset=utf-8' } })
+    }
     if (path === '/test/done') finish()
-    if (path === '/test/wait' || (path === '/api/slots' && statuses.includes(201))) {
+    if (path === '/test/wait' || (path === '/api/availability' && statuses.includes(201))) {
       await done
     }
-    if (path.startsWith('/test/')) return new Response(null, {status:204})
-    if (path === '/api/bookings' && req.method === 'POST' && !statuses.length) {
-      service.price = originalPrice === 100 ? 101 : 100
+    if (path.startsWith('/test/')) return new Response(null, { status: 204 })
+    if (path === '/api/bookings' && req.method === 'POST' && statuses.length === 0) {
+      const next = structuredClone(liveConfig)
+      next.services[0].price = next.services[0].price === 100 ? 101 : 100
+      liveConfig = next
     }
     const response = await demo.fetch(req)
     if (req.method === 'POST') statuses.push(response.status)
     return response
   })
   t.after(() => server.close())
-  const {stdout} = await promisify(execFile)(chrome, [
-    '--headless', '--no-first-run', '--disable-background-networking', '--dump-dom', server.origin,
-  ], {timeout:45000, windowsHide:true})
+
+  const { stdout } = await promisify(execFile)(
+    resolveBrowserPath(),
+    [
+      '--headless',
+      '--no-first-run',
+      '--disable-background-networking',
+      '--dump-dom',
+      server.origin,
+    ],
+    { timeout: 45_000, windowsHide: true },
+  )
   assert.deepEqual(statuses, [409, 201, 200])
   assert.equal(stdout.match(/<title>(.*?)<\/title>/)?.[1], 'PASS')
 })

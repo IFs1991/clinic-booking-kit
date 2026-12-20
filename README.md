@@ -1,91 +1,93 @@
 # Clinic Booking Kit
 
-鍼灸院・整骨院の予約システムを題材に、施術のルールをコードとテストで表現する4時間のハンズオン教材です。架空の「こもれび鍼灸院」で、予約から台帳の確認、キャンセル、再予約まで練習できます。
+**TypeScript / Cloudflare Workers / Supabase PostgreSQL** で動く、超軽量・ゼロランタイム依存・**AI エージェント対応（MCP / OpenAPI / llms.txt）**の OSS 予約システムスターターです。
 
-**学習専用です。** 実際の患者情報は入力しないでください。この教材では一人で予約者と受付の両方を体験します。本人確認や役割ごとの権限管理は実装していません。
+鍼灸院・整骨院・個人サロン・カウンセリングなどの単店舗予約を想定し、「PostgreSQL の GiST 排他制約による二重予約防止」「サーバー主導の料金・時間検証（`quote`）」「公開予約と管理台帳の権限分離」「AI コーディングエージェントによるルール改造のしやすさ」を最小コードで実現しています。
 
-## まず自分のPCで試す
+## 主な特徴
 
-1. [Node.js 24](https://nodejs.org/ja/download) を用意します。[リリース一覧](https://github.com/IFs1991/clinic-booking-kit/releases)から教材ZIPをダウンロードして展開するか、このリポジトリを clone します。
-2. `package.json` のあるフォルダで次を実行します。初回の `npm ci` にはインターネット接続が必要です。
+- **二重予約を DB レベルで確実に防止**: PostgreSQL の GiST 排他制約（拡張不要のカスタム range 型）＋ `pg_advisory_xact_lock`、さらに RLS＋テーブル直接権限全剥奪＋`SECURITY DEFINER` RPC で堅牢に隔離。
+- **公開予約と管理機能の分離**: 予約フォーム・空き状況・セルフキャンセル（一度限りの暗号トークン `cancelToken`）は公開、管理台帳と管理者キャンセルは `Authorization: Bearer <ADMIN_API_TOKEN>` で保護。オプションで多人数ハンズオン用の `workshop` モードも切替可能。
+- **AI エージェントネイティブ**:
+  - ステートレス **MCP エンドポイント**（`POST /api/mcp`）で予約・空き確認・キャンセル・管理台帳操作に対応
+  - **OpenAPI 3.1**（`GET /api/openapi.json`）と **`GET /llms.txt`** を標準配信
+  - **`Idempotency-Key`** 対応と機械可読エラーコード（`SLOT_CONFLICT`, `QUOTE_STALE`, `BOOKING_CUTOFF` 等）でエージェントのリトライを安全化
+  - コーディングエージェント向けガイド [AGENTS.md](AGENTS.md) と設定スキーマ [clinic.schema.json](clinic.schema.json) を同梱
+- **ゼロクラウドで即体験**: `npm run demo`（PGlite インメモリ PostgreSQL）で、アカウント不要で画面・REST API・MCP まで手元で即検証可能。
+- **柔軟な店舗ルール設定**: [clinic.json](clinic.json) でタイムゾーン、通貨・ロケール、予約受付日数（最大90日）、受付締切（`leadTimeMinutes`）、曜日別営業時間（`weekdayHours`）、臨時休診日（`closedDates`）、施術後バッファ（`bufferMinutes`）を設定可能。
+- **非同期通知フック**: `WEBHOOK_URL` / `WEBHOOK_SECRET` を設定すると、予約作成・キャンセル時に HMAC-SHA256 署名付き Webhook を `ctx.waitUntil` で非同期送信。
 
-   ```powershell
-   npm ci
-   npm run demo
-   ```
+## クイックスタート（クラウド不要・30秒）
 
-3. [ローカル体験版](http://127.0.0.1:5173) を開き、明日以降の診療日を選んで予約を確定します。「台帳で確認」から取り消して、同じ時間を選び直せれば成功です。
+Node.js 22.19+（推奨：24 LTS）を用意して実行します。
 
-このモードでは、同じPCのタブが練習用の1席を共有します。Supabase や Cloudflare のアカウント、認証ファイルは不要です。**Ctrl+C で停止すると予約は消えます。** 受講者に個別の席を配る講師は[講座用のセットアップ](docs/release.md)を参照してください。
+```bash
+npm ci
+npm run demo
+```
 
-## この教材で学べること
+コンソールに以下が表示されます：
 
-| 領域 | 使用する技術 |
+- Web UI: `http://127.0.0.1:5173/`（予約フォーム・予約のキャンセル・管理台帳）
+- 管理台帳 / Admin API / Admin MCP 用の一時 `ADMIN_API_TOKEN`
+- OpenAPI 3.1: `http://127.0.0.1:5173/api/openapi.json`
+- MCP Endpoint: `http://127.0.0.1:5173/api/mcp`
+- AI Agent Guide: `http://127.0.0.1:5173/llms.txt`
+
+> `npm run demo` はメモリ上の PGlite を使います。Ctrl+C で終了すると予約データは消去されます。
+
+## 技術スタック
+
+| 領域 | 技術 |
 | --- | --- |
-| 予約画面・予約台帳 | TypeScript、HTML、CSS、Vite |
-| API・静的ファイル配信 | Cloudflare Workers、Cloudflare CLI |
-| データベース | Supabase PostgreSQL、PostgREST、RLS、時間帯の排他制約 |
-| 自動検証・配布 | GitHub Actions、Supabase CLI、Cloudflare CLI、GitHub Releases |
+| フロントエンド | バニラ TypeScript / HTML / CSS / Vite（ゼロフレームワーク、軽量バンドル） |
+| API / MCP / 配信 | Cloudflare Workers / `cf` CLI / Web Crypto API / Rate Limiting |
+| データベース | Supabase PostgreSQL / PostgREST / GiST 排他制約 / RLS / `SECURITY DEFINER` RPC |
+| 品質保証 | Biome / TypeScript Strict / `node:test` + PGlite / PostgreSQL 17 並列テスト / Headless Chrome |
 
-講座用のサイトでは、各受講者に施術者1人の架空の院を一つ割り当てます。空き枠と予約台帳はアカウントごとに独立しています。別の受講者が同じ時刻を予約しても、自分の枠は埋まりません。
+## 設定のカスタマイズ（`clinic.json`）
 
-> **講師の方へ**　v0.2.0からの更新ではDBの変更と受講者ごとの認証情報の発行が必要です。授業の前に [移行と配布の手順](docs/release.md) を確認してください。
+[clinic.json](clinic.json) は [clinic.schema.json](clinic.schema.json) による補完・検証に対応しています。
 
-## 参加者の最初の10分
+| 項目 | 説明 | 初期値 |
+| --- | --- | --- |
+| `name` | 店舗・院の表示名 | `"こもれび鍼灸院"` |
+| `timezone` | IANA タイムゾーン（例: `"Asia/Tokyo"`, `"America/New_York"`） | `"Asia/Tokyo"` |
+| `locale` / `currency` | 金額・日付のロケールと ISO 4217 通貨コード | `"ja-JP"` / `"JPY"` |
+| `bookingWindowDays` | 本日から何日先まで予約を受け付けるか（1〜90） | `14` |
+| `leadTimeMinutes` | 開始時刻の何分前まで予約を受け付けるか | `0` |
+| `hours` | 標準の営業時間（重複しない `[開始, 終了]` 配列） | `[["09:00","12:00"],["13:00","18:00"]]` |
+| `weekdayHours` | 曜日別の上書き営業時間（例: 土曜午前のみ `{"6":[["09:00","13:00"]]}`） | `{}` |
+| `closedWeekdays` | 定休曜日（日曜 `0` 〜 土曜 `6`） | `[0]` |
+| `closedDates` | 祝日・臨時休診日（`YYYY-MM-DD` 配列。既存予約は保持） | `[]` |
+| `stepMinutes` | 開始時刻の間隔（分） | `30` |
+| `services` | `id`, `name`, `minutes`, `bufferMinutes`, `price` | 3メニュー |
 
-講師から個別に受け取ったファイル（例：`seat001.txt`）に記載されたユーザー名とパスワードを使います。講師が案内したHTTPSのURLをプライベートウィンドウで開き、**同じアカウントで2つのタブ**を使ってください。認証情報をほかの人と共有しないでください。
+## 実 DB（Supabase / ローカル Supabase）とつなぐ
 
-1. 空いている同じ未来の診療日を、両方のタブで選びます。
-2. タブAで10時から45分の「鍼灸施術」、タブBで10時30分から30分の「ポイント施術」を選び、それぞれ確認画面まで進めます。
-3. Aを先に確定し、続いてBを確定します。重複したBだけが断られることを確認します。
-4. Aの「台帳で確認」から予約番号を照合してその予約を取り消します。Bで確認画面を閉じ、日付を選び直すと10時30分の枠に予約できます。
-
-次の演習は [4時間の実習ガイドと記入用シート](docs/workshop.md) にあります。
+1. Supabase プロジェクト（または `npx supabase start` のローカル環境）にマイグレーションを適用します（手順は [docs/release.md](docs/release.md)）。
+2. [.dev.vars.example](.dev.vars.example) を `.dev.vars` にコピーし、`SUPABASE_URL`・`SUPABASE_SECRET_KEY`・`ADMIN_API_TOKEN`（16文字以上のランダム文字列）を設定します。
+3. `npm run dev` を実行し、`http://127.0.0.1:5173` を開きます。
 
 ## 開発と検証
 
-### クラウドへの接続なしでテストする
-
-`npm ci` を終えたフォルダで実行します。
-
-```powershell
-npm test
-npm run check
+```bash
+npm run check         # Biome lint + 4 tsconfig 型検査 + PGlite テスト + cf build + deploy dry-run
+npm test              # 単体・結合テストのみ
+npm run test:browser  # Headless Chrome での画面 E2E テスト
+npm run format        # Biome による自動フォーマット
 ```
 
-テストでは一時的なPostgreSQL互換環境のPGliteを使います。Supabaseの接続情報は使用しません。`npm run check` で型検査、テスト、Cloudflareのビルド、アップロードを伴わないデプロイ検証まで実行します。`npm run test:browser` は Chrome で料金変更、再確認、台帳表示、キャンセルを検証します。[対応環境と各モードの違い](docs/対応環境.md)も参照してください。
+## ドキュメント
 
-### 自分の設定で画面とDBをつなぐ
+- [AI エージェント連携ガイド（MCP / OpenAPI / llms.txt）](docs/ai-agents.md)
+- [AI コーディングエージェント向け設計・不変条件ガイド](AGENTS.md)
+- [予約ルール・セキュリティ・データ設計](docs/design.md)
+- [デプロイ・Supabase 接続・Webhook・講座モード手順](docs/release.md)
+- [対応環境と起動モード](docs/compatibility.md)
+- [4時間ハンズオン実習ガイド（教材モード向け）](docs/workshop.md)
+- [コントリビューション手順](CONTRIBUTING.md) ・ [セキュリティ報告](SECURITY.md) ・ [変更履歴](CHANGELOG.md) ・ [行動規範](CODE_OF_CONDUCT.md)
 
-1. 練習用のSupabaseプロジェクトを一つ用意します。[初回のDB設定](docs/release.md) に従い、マイグレーションを一度だけ適用します。
-2. `npm run seats -- 1 24` で、自分用のアカウントを1つ発行します。発行から24時間使えます。
-3. [.dev.vars.example](.dev.vars.example) を `.dev.vars` にコピーし、練習用のプロジェクトURLとサーバー専用の秘密鍵を設定します。`WORKSHOP_ACCESS` には発行先の `worker.txt` にある1行のJSONを、半角のシングルクォートで囲んで設定します。
-4. `npm run dev` を実行し、[http://127.0.0.1:5173](http://127.0.0.1:5173) を開きます。発行先の `seat001.txt` でログインします。終了は Ctrl+C です。
-
-手元のPCからも設定先のSupabaseに書き込みます。再発行した場合は `.dev.vars` を更新し、開発サーバーを再起動してください。新しい認証情報で開く台帳には、以前の予約は表示されません。
-
-## 自院を想定した変更
-
-[clinic.json](clinic.json) を1項目ずつ変え、テストを実行します。画面を確認する場合は開発サーバーを再起動し、ブラウザを再読み込みします。
-
-| 項目 | 内容 | 変更例 |
-| --- | --- | --- |
-| `name` | 架空の院名 | `"ひなた整骨院"` |
-| `hours` | 午前と午後の間は昼休み | `[["09:00","12:00"],["14:00","19:00"]]` |
-| `closedWeekdays` | 休診曜日。日曜0から土曜6 | `[0,3]` なら日曜・水曜 |
-| `stepMinutes` | 開始時刻の間隔 | `15` なら15分刻み |
-| `services` | メニューID、名称、分数、料金 | `{"id":"long","name":"初回相談込み","minutes":75,"price":8500}` |
-
-既存予約の終了時刻や施術名は、設定変更前の内容で保存されます。設定を変更しただけでは予約は取り消されません。日本時間で今日から14日間を受け付けます。
-
-## 講師・開発者向け
-
-- [データ設計と二重予約防止の仕組み](docs/design.md)
-- [初回セットアップ、CI/CD、リリース、障害時の手順](docs/release.md)
-- [変更の進め方](CONTRIBUTING.md)
-- [更新履歴](CHANGELOG.md)・[参加するときの約束](CODE_OF_CONDUCT.md)
-- [不具合の報告・改善の提案](https://github.com/IFs1991/clinic-booking-kit/issues/new/choose)・[セキュリティ上の問題を非公開で報告する手順](SECURITY.md)
-
-v0.2.0からSupabaseとCloudflare Workersを使います。v0.1.0のローカルSQLite台帳は読み込まず、練習用DBを空の状態から開始します。
+> **本番運用時の注意**: 個人情報を扱う本番環境では、プライバシーポリシー・データ保持期間・バックアップ復元・メール/SMS 通知・必要に応じた Bot 対策（Cloudflare Turnstile 等）を自院の要件に合わせて整備した上で公開してください。
 
 [MIT License](LICENSE)

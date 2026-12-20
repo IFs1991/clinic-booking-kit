@@ -28,6 +28,7 @@ jobs:
           node-version-file: .nvmrc
           package-manager-cache: false
       - run: npm ci --no-audit --no-fund
+      - run: npm run lint
       - run: npm run typecheck
       - run: npm test
 
@@ -131,17 +132,18 @@ jobs:
           retention-days: 7
 
   deploy:
-    name: Deploy workshop
+    name: Deploy
     needs: package
     if: >-
       github.event_name == 'push' && github.ref_type == 'branch' &&
       github.ref_name == github.event.repository.default_branch &&
-      vars.ENABLE_WORKSHOP_DEPLOY == 'true' && !github.event.deleted
+      (vars.ENABLE_DEPLOY == 'true' || vars.ENABLE_WORKSHOP_DEPLOY == 'true') &&
+      !github.event.deleted
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    environment: workshop
+    environment: production
     concurrency:
-      group: clinic-workshop-deploy
+      group: clinic-booking-deploy
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -169,9 +171,13 @@ jobs:
           npm run deploy:check
       - name: Prepare Cloudflare secrets outside the repository
         env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          ADMIN_API_TOKEN: ${{ secrets.ADMIN_API_TOKEN }}
           WORKSHOP_ACCESS: ${{ secrets.WORKSHOP_ACCESS }}
+          WEBHOOK_URL: ${{ secrets.WEBHOOK_URL }}
+          WEBHOOK_SECRET: ${{ secrets.WEBHOOK_SECRET }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CF_TOKEN_SET: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
         shell: bash
@@ -193,10 +199,10 @@ jobs:
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: ./node_modules/.bin/cf deploy --prebuilt --secrets-file "$RUNNER_TEMP/workshop-secrets.json"
+        run: ./node_modules/.bin/cf deploy --prebuilt --secrets-file "$RUNNER_TEMP/worker-secrets.json"
       - if: always()
         name: Remove temporary secrets
-        run: rm -f "$RUNNER_TEMP/workshop-secrets.json"
+        run: rm -f "$RUNNER_TEMP/worker-secrets.json"
 
   publish:
     name: Publish GitHub Release
@@ -229,13 +235,13 @@ jobs:
           [[ "$current" == "$TESTED_COMMIT" ]]
           gh release create "$tag" "$file" "$file.sha256" \
             --repo "$GITHUB_REPOSITORY" --verify-tag --title "Clinic Booking Kit $tag" \
-            --notes "鍼灸院・整骨院の予約を題材にした学習用OSSです。実際の患者情報は使用しないでください。
+            --notes "Cloudflare Workers + Supabase で動く、AI エージェント（MCP / OpenAPI）対応の超軽量 OSS 予約システム雛形です。
 
           ### 手元で試す
 
-          1. $file を展開し、Node.js 24 を用意します。
-          2. package.json があるフォルダで \`npm ci\`、続けて \`npm run demo\` を実行します。
-          3. http://127.0.0.1:5173 を開きます。予約は終了時に消えます。
+          1. $file を展開し、Node.js 22.19+（推奨 24 LTS）を用意します。
+          2. \`npm ci && npm run demo\` を実行します。
+          3. http://127.0.0.1:5173 を開きます（管理台帳用トークンと MCP/OpenAPI URL はコンソールに表示されます）。
 
           [変更点](https://github.com/$GITHUB_REPOSITORY/blob/$tag/CHANGELOG.md) · [セットアップ手順](https://github.com/$GITHUB_REPOSITORY/blob/$tag/README.md)" \
             --generate-notes

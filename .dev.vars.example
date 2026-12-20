@@ -1,5 +1,23 @@
-# 講座専用プロジェクトを指定してください。コピー先 .dev.vars はコミットしません。
+# Copy to .dev.vars (gitignored) for `npm run dev` with Supabase.
+# For zero-cloud local testing, run `npm run demo` instead.
+
+# Supabase / PostgREST endpoint (hosted *.supabase.co, custom domain, or local http://127.0.0.1:54321)
 SUPABASE_URL="https://YOUR_PROJECT_REF.supabase.co"
+# Supabase Secret Key (sb_secret_...) or local/self-hosted service_role JWT
 SUPABASE_SECRET_KEY="sb_secret_REPLACE_ME"
-# npm run seats -- 1 24 で作った worker.txt の内容をシングルクォートの内側に貼り付けます。
-WORKSHOP_ACCESS='REPLACE_WITH_WORKER_JSON'
+
+# === Starter / Production Mode (default) ===
+# Set a strong random token (>=16 chars) for Admin Ledger UI, Admin API, and Admin MCP tools.
+ADMIN_API_TOKEN="REPLACE_WITH_RANDOM_ADMIN_TOKEN"
+# Optional: custom tenant workspace UUID (defaults to 10000000-0000-4000-8000-000000000001)
+# DEFAULT_WORKSPACE_ID="10000000-0000-4000-8000-000000000001"
+# Optional: comma-separated extra browser origins allowed to call POST APIs
+# ALLOWED_ORIGINS="https://your-site.example"
+# Optional: async booking event webhook (HTTPS) and HMAC-SHA256 signing secret
+# WEBHOOK_URL="https://hooks.example.com/clinic-booking"
+# WEBHOOK_SECRET="REPLACE_WITH_WEBHOOK_SECRET"
+
+# === Optional Workshop Mode (multi-seat Basic Auth) ===
+# Set AUTH_MODE="workshop" (or omit ADMIN_API_TOKEN) and paste `worker.txt` JSON from `npm run seats`.
+# AUTH_MODE="workshop"
+# WORKSHOP_ACCESS='REPLACE_WITH_WORKER_JSON'

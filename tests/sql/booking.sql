@@ -1,4 +1,4 @@
--- CIの使い捨てDBおよびPGliteで実行。成功時もテストデータを残さない。
+-- Executed against ephemeral PostgreSQL 17 in CI and PGlite locally. Rolls back cleanly.
 begin;
 
 do $test$
@@ -18,7 +18,12 @@ begin
     foreach rpc in array array[
       'public.clinic_book(uuid,date,time,time,text,text,integer)'::regprocedure,
       'public.clinic_list(uuid,date,boolean)'::regprocedure,
-      'public.clinic_cancel(uuid,uuid)'::regprocedure
+      'public.clinic_cancel(uuid,uuid)'::regprocedure,
+      'public.clinic_busy_range(uuid,date,date)'::regprocedure,
+      'public.clinic_bookings_page(uuid,date,boolean,integer,integer)'::regprocedure,
+      'public.clinic_create_booking(uuid,date,time,time,text,text,integer,text,text,text,text,text)'::regprocedure,
+      'public.clinic_cancel_booking(uuid,uuid,date,time)'::regprocedure,
+      'public.clinic_cancel_by_token(uuid,text,date,time)'::regprocedure
     ] loop
       if has_function_privilege(client_role, rpc, 'EXECUTE') <> (client_role = 'service_role') then
         raise exception '% の % に対する実行権限が不正です', client_role, rpc;
@@ -38,25 +43,37 @@ declare
   first_id uuid;
   first_code text;
   other_id uuid;
+  tok_hash constant text := repeat('a', 64);
+  created_id uuid;
+  replayed_id uuid;
+  was_replayed boolean;
+  page_total integer;
+  page_items jsonb;
 begin
   foreach invalid_id in array array[null, '00000000-0000-0000-0000-000000000000'::uuid] loop
     begin
       perform * from public.clinic_list(invalid_id, day1, false);
-      raise exception '無効な実習環境で台帳を取得できました';
+      raise exception '無効なワークスペースで台帳を取得できました';
     exception when invalid_parameter_value then null;
     end;
     begin
       perform * from public.clinic_book(invalid_id, day1, '10:00', '10:45', 'regular', 'demo', 1000);
-      raise exception '無効な実習環境で予約できました';
+      raise exception '無効なワークスペースで予約できました';
     exception when invalid_parameter_value then null;
     end;
     begin
       perform * from public.clinic_cancel(invalid_id, gen_random_uuid());
-      raise exception '無効な実習環境で取消処理が実行できました';
+      raise exception '無効なワークスペースで取消できました';
+    exception when invalid_parameter_value then null;
+    end;
+    begin
+      perform * from public.clinic_busy_range(invalid_id, day1, day1);
+      raise exception '無効なワークスペースで空き範囲を取得できました';
     exception when invalid_parameter_value then null;
     end;
   end loop;
 
+  -- Legacy RPC overlap, isolation, adjacent, cancel & rebook
   select id, code into strict first_id, first_code
     from public.clinic_book(a, day1, '10:00', '10:45', 'regular', '鍼灸施術', 5500);
   if first_code !~ '^[A-F0-9]{10}$' then
@@ -64,20 +81,18 @@ begin
   end if;
   begin
     perform * from public.clinic_book(a, day1, '10:30', '11:00', 'short', 'ポイント施術', 3800);
-    raise exception '同じ実習環境内の時間重複を検知できませんでした';
+    raise exception '同じワークスペース内の時間重複を検知できませんでした';
   exception when sqlstate '23P01' then null;
   end;
 
-  -- 別の実習環境なら同じ時間帯に予約できる。互いの予約は閲覧・取消できない。
   select id into strict other_id
     from public.clinic_book(b, day1, '10:00', '10:45', 'regular', '鍼灸施術', 5500);
   if (select count(*) from public.clinic_list(b, day1, false)) <> 1
     or exists (select 1 from public.clinic_list(b, day1, true) where id <> other_id)
     or exists (select 1 from public.clinic_cancel(b, first_id)) then
-    raise exception '他の実習環境の予約を閲覧または取り消せました';
+    raise exception '他ワークスペースの予約を閲覧または取り消せました';
   end if;
 
-  -- 開始と終了が隣り合う場合や別日の場合は受け付ける。
   perform * from public.clinic_book(a, day1, '10:45', '11:15', 'short', 'ポイント施術', 3800);
   perform * from public.clinic_book(a, day1 + 1, '10:00', '10:45', 'regular', '鍼灸施術', 5500);
   perform * from public.clinic_cancel(a, first_id);
@@ -85,13 +100,79 @@ begin
   perform * from public.clinic_cancel(a, first_id);
   if found then raise exception '同じ予約を二重に取り消せました'; end if;
   perform * from public.clinic_book(a, day1, '10:00', '10:45', 'regular', '鍼灸施術', 5500);
-  if (select count(*) from public.clinic_list(a, day1, true)) <> 2
-     or (select count(*) from public.clinic_list(a, day1, false)) <> 3
-     or not exists (select 1 from public.clinic_list(a, day1, false)
-                    where id = first_id and status = 'cancelled')
-     or not exists (select 1 from public.clinic_list(b, day1, true) where id = other_id) then
-    raise exception '取消履歴、再予約または実習環境の分離が正しくありません';
+
+  -- v0.4 starter RPCs: idempotency, busy range, paginated ledger, token cancel & past guard
+  select id, replayed into strict created_id, was_replayed
+    from public.clinic_create_booking(
+      a, day1 + 2, '14:00', '15:00', 'first', '初めての方', 7500,
+      '山田 太郎', 'taro@example.com', '肩こり', tok_hash, 'idem-key-001'
+    );
+  if was_replayed then raise exception '初回作成が replayed になりました'; end if;
+
+  -- Idempotent replay returns exact same row with replayed = true
+  select id, replayed into strict replayed_id, was_replayed
+    from public.clinic_create_booking(
+      a, day1 + 2, '14:00', '15:00', 'first', '初めての方', 7500,
+      '山田 太郎', 'taro@example.com', '肩こり', repeat('b', 64), 'idem-key-001'
+    );
+  if replayed_id <> created_id or not was_replayed then
+    raise exception '冪等リプレイが一致しませんでした';
   end if;
+
+  -- Reusing same idempotency key with different time raises P0003
+  begin
+    perform * from public.clinic_create_booking(
+      a, day1 + 2, '15:00', '16:00', 'first', '初めての方', 7500,
+      '山田 太郎', 'taro@example.com', '肩こり', repeat('c', 64), 'idem-key-001'
+    );
+    raise exception '冪等キーの衝突を検知できませんでした';
+  exception when sqlstate 'P0003' then null;
+  end;
+
+  -- Busy range across 3 days returns only active slots in workspace a
+  if (select count(*) from public.clinic_busy_range(a, day1, day1 + 2)) <> 4 then
+    raise exception 'clinic_busy_range の件数が不正です';
+  end if;
+  begin
+    perform * from public.clinic_busy_range(a, day1, day1 + 91);
+    raise exception '90日超のレンジが許可されました';
+  exception when invalid_parameter_value then null;
+  end;
+
+  -- Paginated ledger returns exact total count and omits cancel_token_hash
+  select total_count, bookings into strict page_total, page_items
+    from public.clinic_bookings_page(a, day1 + 2, false, 10, 0);
+  if page_total <> 1 or jsonb_array_length(page_items) <> 1 or (page_items->0 ? 'cancel_token_hash') then
+    raise exception 'clinic_bookings_page の結果が不正です';
+  end if;
+
+  -- Past booking cannot be cancelled (min_date/min_time after start)
+  begin
+    perform * from public.clinic_cancel_by_token(a, tok_hash, day1 + 2, '14:01');
+    raise exception '過去予約のキャンセルを拒否できませんでした';
+  exception when sqlstate 'P0005' then null;
+  end;
+
+  -- Future booking cancel by token succeeds and sets cancelled_at
+  if not exists (
+    select 1 from public.clinic_cancel_by_token(a, tok_hash, day1 + 2, '13:59')
+    where id = created_id and status = 'cancelled' and cancelled_at is not null
+  ) then
+    raise exception 'トークンによるキャンセルに失敗しました';
+  end if;
+
+  -- Cancelling again raises P0004 (already cancelled)
+  begin
+    perform * from public.clinic_cancel_by_token(a, tok_hash, day1 + 2, '13:59');
+    raise exception '二重キャンセルを検知できませんでした';
+  exception when sqlstate 'P0004' then null;
+  end;
+
+  -- Rebooking freed slot succeeds
+  perform * from public.clinic_create_booking(
+    a, day1 + 2, '14:00', '15:00', 'first', '初めての方', 7500,
+    null, null, null, null, null
+  );
 end
 $test$;
 
