@@ -7,20 +7,21 @@
 * {box-sizing:border-box}
 [hidden] {display:none!important}
 body, h1, h2, p, dd, dl {margin:0}
-button,input {font:inherit;color:inherit;border:1px solid var(--line);background:white;border-radius:10px}
+button,input,textarea {font:inherit;color:inherit;border:1px solid var(--line);background:white;border-radius:10px}
 button {cursor:pointer;transition:background .15s, border-color .15s;touch-action:manipulation}
 button:hover:not(:disabled) {background:#e5f1ea;border-color:#639e8b}
 button:disabled {cursor:default;color:#949f99;background:#f0f2ee;border-color:#ebefe9}
-button:focus-visible,input:focus-visible {outline:3px solid #bd7e27;outline-offset:3px}
+button:focus-visible,input:focus-visible,textarea:focus-visible {outline:3px solid #bd7e27;outline-offset:3px}
+a {color:var(--green)}
 .wrap {max-width:1144px;width:91%;margin:auto}
 header {background:white;border-bottom:1px solid #e9ede6}
-.head, .brand, nav, h2, .bar, .picker,.pager, .total, .actions {display:flex;align-items:center}
-.head, .bar, .total {justify-content:space-between}
+.head, .brand, nav, h2, .bar, .picker,.pager, .total, .actions, .inlineForm, .tokenRow, footer {display:flex;align-items:center}
+.head, .bar, .total, footer {justify-content:space-between}
 .head {gap:1rem;min-height:78px;padding:14px 0}
 .brand {font:700 22px var(--serif);letter-spacing:.06em;gap:11px;overflow-wrap:anywhere}
 .brand small {font:500 12px sans-serif;color:#765725;letter-spacing:.04em;background:#fbf0d8;padding:5px 9px;border-radius:5px;white-space:nowrap}
 nav {gap:5px;border-radius:12px;background:#f2f5f1;padding:4px}
-nav button {padding:7px 20px;border:0;font-size:14px;font-weight:600;color:var(--muted);background:transparent;white-space:nowrap}
+nav button {padding:7px 16px;border:0;font-size:14px;font-weight:600;color:var(--muted);background:transparent;white-space:nowrap}
 nav [aria-pressed=true] {color:var(--green);background:white;box-shadow:0 1px 4px #233d3020}
 .hero {margin:26px 0 34px;background:#e7efe3 url(/hills.svg) right bottom / auto 100% no-repeat;border-radius:20px;padding:32px 4%;display:flex;flex-direction:column;justify-content:center;min-height:156px}
 h1 {font:700 32px/1.45 var(--serif);letter-spacing:.085em}
@@ -55,8 +56,20 @@ button.primary:hover:not(:disabled),.dates [aria-pressed=true]:hover,.slots [ari
 .slots {grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}
 .slots button {padding:9px 0;font-variant-numeric:tabular-nums;font-weight:550}
 .slots button:disabled {text-decoration:line-through}
+.fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px}
+.fields label {display:flex;flex-direction:column;gap:5px;font-size:13px;color:var(--muted)}
+.fields label.full {grid-column:1 / -1}
+.fields input, .fields textarea {padding:9px 12px;font-size:14px;color:var(--ink)}
+.card {background:white;border:1px solid var(--line);border-radius:16px;padding:24px;display:flex;flex-direction:column;gap:12px;max-width:640px}
+.card label {font-size:14px;font-weight:600}
+.inlineForm {gap:10px;flex-wrap:wrap}
+.inlineForm input {flex:1;min-width:220px;padding:10px 12px;font-size:14px}
+.inlineForm button {padding:10px 18px;font-size:14px;font-weight:600}
+.danger {background:#963e34;color:white;border-color:#963e34}
+.danger:hover:not(:disabled) {background:#76312a;border-color:#76312a}
 .hint {margin-top:12px;line-height:1.8}
-.hint:empty,#error:empty {display:none}
+.hint:empty,#error:empty,.errorText:empty {display:none}
+.errorText {color:#8f3223;font-size:14px}
 .summary {background:white;padding:25px 26px;border:1px solid var(--line);border-radius:17px;position:sticky;top:16px;box-shadow:0 5px 18px #29443306}
 .summary h2 {font-size:17px;padding-bottom:17px;border-bottom:1px solid var(--line)}
 dl {display:grid;grid-template-columns:auto 1fr;row-gap:16px;column-gap:14px;margin:23px 0;overflow-wrap:anywhere}
@@ -68,21 +81,30 @@ dd {text-align:right;font-size:14px;font-weight:600}
 .summary .primary {width:100%;padding:13px 6px}
 .summary .primary:disabled {background:#dde6e0;color:#536e62}
 .summary .primary span {margin-left:8px}
-footer {border-top:1px solid var(--line);margin-top:56px;padding:18px 0 28px;font-size:12px}
+footer {border-top:1px solid var(--line);margin-top:56px;padding:18px 0 28px;font-size:12px;gap:12px;flex-wrap:wrap}
+.footerLinks {display:flex;gap:8px}
 #notice,#error {color:#8f3223;background:#fff1ea;font-size:14px;margin:16px 0;padding:13px;border-radius:10px}
 #notice.success {background:#dfefe5;color:var(--green)}
-dialog {padding:28px;width:min(412px,90%);border:0;color:var(--ink);border-radius:18px}
+dialog {padding:28px;width:min(460px,92%);border:0;color:var(--ink);border-radius:18px}
 dialog::backdrop {background:#10291f66}
-#details {white-space:pre-line;line-height:2;margin:16px 0 24px;overflow-wrap:anywhere}
+#details {white-space:pre-line;line-height:2;margin:16px 0 18px;overflow-wrap:anywhere}
+.tokenBox {background:#f4f7f2;border:1px solid var(--line);border-radius:10px;padding:12px;margin:0 0 18px}
+.tokenBox small {display:block;font-size:12px;color:var(--muted);margin-bottom:6px}
+.tokenRow {gap:8px}
+.tokenRow code {flex:1;font-size:12px;word-break:break-all;background:white;border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+.tokenRow button {padding:6px 10px;font-size:12px;white-space:nowrap}
 .actions {justify-content:flex-end;gap:10px}
 .actions button {padding:10px 16px}
-.actions .danger {background:#963e34;border-color:#963e34}
+.actions .danger {background:#963e34;border-color:#963e34;color:white}
 .actions .danger:hover:not(:disabled) {background:#76312a}
 .ledgerHead {margin-top:30px;flex-wrap:wrap}
-.picker {gap:10px}
+.ledgerPager {justify-content:center;gap:16px;margin-top:18px}
+.ledgerPager button {padding:7px 14px;font-size:14px}
+.picker {gap:10px;flex-wrap:wrap}
 .picker button, .picker input, .entry button {padding:8px 13px;font-size:14px}
 .entry {display:grid;grid-template-columns:1fr 1.35fr 1.15fr .9fr 125px;gap:10px;align-items:center;margin-top:10px;padding:18px;border:1px solid var(--line);border-radius:12px;background:white;overflow-wrap:anywhere}
 .entry .code {font-family:monospace;letter-spacing:.04em;color:var(--muted)}
+.entry .meta {grid-column:1 / -1;font-size:13px;color:var(--muted);border-top:1px dashed var(--line);padding-top:8px}
 .entry small {background:#ecf5eb;color:var(--green);border-radius:5px;padding:4px 10px;justify-self:start}
 .entry.cancelled, .entry.cancelled small {background:#eff1ee;color:#62736a}
 .empty {text-align:center;color:var(--muted);border:1px dashed #c7d4c8;padding:42px 0;background:white;border-radius:12px}
@@ -111,7 +133,7 @@ dialog::backdrop {background:#10291f66}
  .brand {font-size:19px;gap:8px}
  .brand img {width:33px;height:33px}
  nav {width:100%}
- nav button {width:50%;padding:7px 0}
+ nav button {flex:1;padding:7px 4px;font-size:13px}
  .hero {padding:17px 17px 63px;background-size:auto 53%;min-height:0;border-radius:14px}
  h1 {font-size:23px}
  .hero p {font-size:12px;line-height:1.45;margin-top:4px}
@@ -122,6 +144,7 @@ dialog::backdrop {background:#10291f66}
  .services button::before {left:12px;top:50%;transform:translateY(-50%)}
  .services b {padding:0;font-size:14px}
  .services span {font-size:13px;white-space:nowrap}
+ .fields {grid-template-columns:1fr}
  .dates {gap:4px}
  .dates button {min-height:73px;border-radius:9px}
  .dates b {font-size:17px}

@@ -18,3 +18,4 @@ clinic-booking-access/
 worker.txt
 seat[0-9]*.txt
 workshop-secrets.json
+worker-secrets.json

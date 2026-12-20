@@ -1,119 +1,457 @@
-export type Service = { id: string, name: string, minutes: number, price: number }
-export type Clinic = {
-  name: string, hours: [string, string][], closedWeekdays: number[],
-  stepMinutes: number, services: Service[]
-}
-export type Booking = {
-  id: string, code: string, date: string, time: string, end: string,
-  serviceId: string, serviceName: string, price: number, status: 'booked' | 'cancelled'
-}
-export type Slot = { time: string, end: string, available: boolean }
+import { BookingError } from './errors.ts'
+import type {
+  Booking,
+  BusySlot,
+  Clinic,
+  DayAvailability,
+  DaySchedule,
+  HoursBlock,
+  PublishedService,
+  Service,
+  Slot,
+  WeekdayHours,
+  WeekdayKey,
+} from './shared/types.ts'
+import {
+  isClock,
+  isDate,
+  isNonEmptyText,
+  isPrice,
+  isRecord,
+  isServiceId,
+} from './shared/validation.ts'
 
-export class BookingError extends Error {
-  status: number
-  constructor(status: number, message: string) {
-    super(message)
-    this.status = status
+export type {
+  Booking,
+  BusySlot,
+  Clinic,
+  DayAvailability,
+  DaySchedule,
+  PublishedService,
+  Service,
+  Slot,
+}
+export { BookingError, isDate }
+
+const DEFAULT_TIMEZONE = 'Asia/Tokyo'
+const DEFAULT_LOCALE = 'ja-JP'
+const DEFAULT_CURRENCY = 'JPY'
+const DEFAULT_WINDOW_DAYS = 14
+const DEFAULT_LEAD_TIME_MINUTES = 0
+const WEEKDAY_KEYS: WeekdayKey[] = ['0', '1', '2', '3', '4', '5', '6']
+
+const toMinutes = (s: string) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3))
+const toClock = (n: number) =>
+  [Math.floor(n / 60), n % 60].map((x) => String(x).padStart(2, '0')).join(':')
+
+const isIntInRange = (v: unknown, min: number, max: number): v is number =>
+  typeof v === 'number' && Number.isInteger(v) && min <= v && v <= max
+
+function isValidTimeBlockList(blocks: unknown): blocks is HoursBlock[] {
+  return (
+    Array.isArray(blocks) &&
+    blocks.length > 0 &&
+    blocks.every(
+      (pair, i) =>
+        Array.isArray(pair) &&
+        pair.length === 2 &&
+        isClock(pair[0]) &&
+        isClock(pair[1]) &&
+        pair[0] < pair[1] &&
+        (i === 0 || (blocks[i - 1] as HoursBlock)[1] <= pair[0]),
+    )
+  )
+}
+
+function isValidTimeZone(tz: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: tz })
+    return true
+  } catch {
+    return false
   }
 }
 
-const dayMs = 86_400_000
-const jstMs = 9 * 3_600_000
-const minutes = (s: string) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3))
-const clock = (n: number) => [Math.floor(n / 60), n % 60].map(x => String(x).padStart(2, '0')).join(':')
-
-function checkConfig(input: unknown): asserts input is Clinic {
-  const record = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null
-  const text = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0
-  const int = (v: unknown, max: number, min = 0) =>
-    typeof v === 'number' && Number.isInteger(v) && min <= v && v <= max
-  const validClock = (v: unknown) => typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v)
-  if (!record(input) || !text(input.name) || !int(input.stepMinutes, 1440, 1))
-    throw new Error('clinic.json の name と stepMinutes を確認してください。')
-  const { hours, closedWeekdays, services } = input
-  if (!Array.isArray(closedWeekdays) || !closedWeekdays.every(d => int(d, 6)))
-    throw new Error('closedWeekdays は日曜を0とする0〜6の配列で指定してください。')
-  if (!Array.isArray(hours) || !hours.length ||
-    !hours.every((pair, i) => Array.isArray(pair) && pair.length === 2 &&
-      pair.every(validClock) && pair[0] < pair[1] && (i === 0 || hours[i - 1][1] <= pair[0])))
-    throw new Error('hours には重複しない営業時間を早い順に HH:MM で指定してください。')
-  const longest = Math.max(...hours.map(([a, b]) => minutes(b) - minutes(a)))
-  if (!Array.isArray(services) || !services.length ||
-    !services.every(s => record(s) && text(s.id) && /^[a-zA-Z0-9_-]{1,64}$/.test(s.id) &&
-      text(s.name) && Array.from(s.name).length <= 120 &&
-      int(s.minutes, longest, 1) && int(s.price, 2_147_483_647)) ||
-    new Set(services.map(s => s.id)).size !== services.length)
-    throw new Error('services の ID・名称・施術時間・料金と、IDの重複を確認してください。')
+function isValidLocale(locale: string): boolean {
+  try {
+    Intl.getCanonicalLocales(locale)
+    return true
+  } catch {
+    return false
+  }
 }
 
-export function isDate(date: unknown): date is string {
-  const instant = typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) && !date.startsWith('0000')
-    ? Date.parse(date + 'T00:00:00Z') : NaN
-  return Number.isFinite(instant) && new Date(instant).toISOString().slice(0, 10) === date
+function getZonedParts(instant: Date, timeZone: string) {
+  const formatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  })
+  const map: Record<string, string> = {}
+  for (const part of formatter.formatToParts(instant)) {
+    if (part.type !== 'literal') map[part.type] = part.value
+  }
+  const hour = map.hour === '24' ? '00' : (map.hour ?? '00')
+  return {
+    year: Number(map.year),
+    month: Number(map.month),
+    day: Number(map.day),
+    date: `${map.year}-${map.month}-${map.day}`,
+    hour,
+    minute: map.minute ?? '00',
+    second: map.second ?? '00',
+  }
+}
+
+function zonedToUtcMs(date: string, time: string, timeZone: string): number {
+  const guess = Date.parse(`${date}T${time}:00Z`)
+  const asUtc = (ms: number) => {
+    const p = getZonedParts(new Date(ms), timeZone)
+    return Date.parse(`${p.date}T${p.hour}:${p.minute}:${p.second}Z`)
+  }
+  const offset1 = asUtc(guess) - guess
+  const candidate = guess - offset1
+  const offset2 = asUtc(candidate) - candidate
+  return guess - offset2
+}
+
+function addCalendarDays(date: string, offsetDays: number): string {
+  const [y, m, d] = date.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, d + offsetDays)).toISOString().slice(0, 10)
+}
+
+function weekdayOf(date: string): number {
+  return new Date(`${date}T00:00:00Z`).getUTCDay()
+}
+
+type NormalizedClinic = {
+  name: string
+  timezone: string
+  locale: string
+  currency: string
+  bookingWindowDays: number
+  leadTimeMinutes: number
+  hours: HoursBlock[]
+  weekdayHours: WeekdayHours
+  closedWeekdays: number[]
+  closedDates: Set<string>
+  stepMinutes: number
+  services: PublishedService[]
+}
+
+function normalizeConfig(input: unknown): NormalizedClinic {
+  if (!isRecord(input) || !isNonEmptyText(input.name) || Array.from(input.name).length > 120) {
+    throw new Error('clinic.json の name を確認してください。')
+  }
+  if (!isIntInRange(input.stepMinutes, 1, 1440)) {
+    throw new Error('clinic.json の stepMinutes を確認してください。')
+  }
+
+  const timezone = input.timezone === undefined ? DEFAULT_TIMEZONE : input.timezone
+  if (!isNonEmptyText(timezone) || !isValidTimeZone(timezone)) {
+    throw new Error('clinic.json の timezone には有効な IANA タイムゾーンを指定してください。')
+  }
+
+  const locale = input.locale === undefined ? DEFAULT_LOCALE : input.locale
+  if (!isNonEmptyText(locale) || !isValidLocale(locale)) {
+    throw new Error('clinic.json の locale には有効な BCP 47 ロケールを指定してください。')
+  }
+
+  const currency = input.currency === undefined ? DEFAULT_CURRENCY : input.currency
+  if (typeof currency !== 'string' || !/^[A-Z]{3}$/.test(currency)) {
+    throw new Error(
+      'clinic.json の currency には3文字の通貨コード（例: JPY, USD）を指定してください。',
+    )
+  }
+
+  const bookingWindowDays =
+    input.bookingWindowDays === undefined ? DEFAULT_WINDOW_DAYS : input.bookingWindowDays
+  if (!isIntInRange(bookingWindowDays, 1, 90)) {
+    throw new Error('clinic.json の bookingWindowDays は 1〜90 の整数で指定してください。')
+  }
+
+  const leadTimeMinutes =
+    input.leadTimeMinutes === undefined ? DEFAULT_LEAD_TIME_MINUTES : input.leadTimeMinutes
+  if (!isIntInRange(leadTimeMinutes, 0, 43_200)) {
+    throw new Error('clinic.json の leadTimeMinutes は 0〜43200 の整数で指定してください。')
+  }
+
+  const { hours, closedWeekdays, services } = input
+  if (!Array.isArray(closedWeekdays) || !closedWeekdays.every((d) => isIntInRange(d, 0, 6))) {
+    throw new Error('closedWeekdays は日曜を0とする0〜6の配列で指定してください。')
+  }
+
+  const closedDatesRaw = input.closedDates === undefined ? [] : input.closedDates
+  if (!Array.isArray(closedDatesRaw) || !closedDatesRaw.every((d) => isDate(d))) {
+    throw new Error('closedDates には YYYY-MM-DD の日付配列を指定してください。')
+  }
+  const closedDates = new Set(closedDatesRaw)
+
+  if (!isValidTimeBlockList(hours)) {
+    throw new Error('hours には重複しない営業時間を早い順に HH:MM で指定してください。')
+  }
+
+  const weekdayHours: WeekdayHours = {}
+  if (input.weekdayHours !== undefined) {
+    if (!isRecord(input.weekdayHours)) {
+      throw new Error(
+        'weekdayHours は曜日番号 "0"〜"6" をキーとするオブジェクトで指定してください。',
+      )
+    }
+    for (const [key, value] of Object.entries(input.weekdayHours)) {
+      if (!WEEKDAY_KEYS.includes(key as WeekdayKey) || !isValidTimeBlockList(value)) {
+        throw new Error(
+          'weekdayHours には曜日番号 "0"〜"6" と重複しない営業時間配列を指定してください。',
+        )
+      }
+      weekdayHours[key as WeekdayKey] = value.map(([a, b]) => [a, b])
+    }
+  }
+
+  const allBlocks: HoursBlock[] = [...hours, ...Object.values(weekdayHours).flat()]
+  const longest = Math.max(...allBlocks.map(([a, b]) => toMinutes(b) - toMinutes(a)))
+
+  if (!Array.isArray(services) || services.length === 0) {
+    throw new Error('services の ID・名称・施術時間・料金と、IDの重複を確認してください。')
+  }
+
+  const normalizedServices: PublishedService[] = []
+  const seenIds = new Set<string>()
+  for (const raw of services) {
+    if (!isRecord(raw)) {
+      throw new Error('services の ID・名称・施術時間・料金と、IDの重複を確認してください。')
+    }
+    const bufferMinutes = raw.bufferMinutes === undefined ? 0 : raw.bufferMinutes
+    if (
+      !isServiceId(raw.id) ||
+      seenIds.has(raw.id) ||
+      !isNonEmptyText(raw.name) ||
+      Array.from(raw.name).length > 120 ||
+      !isIntInRange(raw.minutes, 1, 1440) ||
+      !isIntInRange(bufferMinutes, 0, 240) ||
+      raw.minutes + bufferMinutes > longest ||
+      !isPrice(raw.price)
+    ) {
+      throw new Error('services の ID・名称・施術時間・料金と、IDの重複を確認してください。')
+    }
+    seenIds.add(raw.id)
+    const quotePayload =
+      bufferMinutes > 0
+        ? [raw.id, raw.name, raw.minutes, raw.price, bufferMinutes]
+        : [raw.id, raw.name, raw.minutes, raw.price]
+    normalizedServices.push({
+      id: raw.id,
+      name: raw.name,
+      minutes: raw.minutes,
+      bufferMinutes,
+      price: raw.price,
+      quote: JSON.stringify(quotePayload),
+    })
+  }
+
+  return {
+    name: input.name,
+    timezone,
+    locale,
+    currency,
+    bookingWindowDays,
+    leadTimeMinutes,
+    hours: hours.map(([a, b]) => [a, b]),
+    weekdayHours,
+    closedWeekdays: [...closedWeekdays],
+    closedDates,
+    stepMinutes: input.stepMinutes,
+    services: normalizedServices,
+  }
 }
 
 export function validateDate(date: string): void {
-  if (!isDate(date)) throw new BookingError(400, '日付を YYYY-MM-DD で指定してください。')
+  if (!isDate(date)) {
+    throw new BookingError(400, '日付を YYYY-MM-DD で指定してください。', 'INVALID_DATE')
+  }
 }
 
-export function scheduleFor(config: unknown, now: () => Date = () => new Date()) {
-  checkConfig(config)
-  const clinic = structuredClone(config)
-  // 確認画面との照合には公開項目だけを使う。予約時の料金・時間は常にサーバーで決める。
-  const services = clinic.services.map(({ id, name, minutes, price }) => ({
-    id, name, minutes, price, quote: JSON.stringify([id, name, minutes, price]),
-  }))
+export type PreparedBooking = {
+  date: string
+  time: string
+  end: string
+  serviceId: string
+  serviceName: string
+  price: number
+}
 
-  function calendar(instant: Date) {
-    // UTC+9 にずらし、実行環境のタイムゾーンによる日付のずれを防ぐ。
-    return Array.from({ length: 14 }, (_, i) => {
-      const d = new Date(instant.getTime() + jstMs + i * dayMs)
-      return { date: d.toISOString().slice(0, 10), open: !clinic.closedWeekdays.includes(d.getUTCDay()) }
+export type CompiledClinic = NormalizedClinic
+
+export function compileClinic(config: unknown): CompiledClinic {
+  return normalizeConfig(config)
+}
+
+export function scheduleFromCompiled(clinic: CompiledClinic, now: () => Date = () => new Date()) {
+  function hoursFor(date: string): HoursBlock[] {
+    if (clinic.closedDates.has(date)) return []
+    const wd = weekdayOf(date)
+    if (clinic.closedWeekdays.includes(wd)) return []
+    const override = clinic.weekdayHours[String(wd) as WeekdayKey]
+    return override ?? clinic.hours
+  }
+
+  function calendar(instant: Date): DaySchedule[] {
+    const today = getZonedParts(instant, clinic.timezone).date
+    return Array.from({ length: clinic.bookingWindowDays }, (_, i) => {
+      const date = addCalendarDays(today, i)
+      return { date, open: hoursFor(date).length > 0 }
     })
+  }
+
+  function currentZonedNow() {
+    const p = getZonedParts(now(), clinic.timezone)
+    return { date: p.date, time: `${p.hour}:${p.minute}` }
   }
 
   function info() {
     const days = calendar(now())
     const [today] = days
     if (!today) throw new Error('本日の日付を取得できませんでした。')
-    return { name: clinic.name, services: structuredClone(services), today: today.date, days }
+    return {
+      name: clinic.name,
+      timezone: clinic.timezone,
+      locale: clinic.locale,
+      currency: clinic.currency,
+      bookingWindowDays: clinic.bookingWindowDays,
+      leadTimeMinutes: clinic.leadTimeMinutes,
+      services: structuredClone(clinic.services),
+      today: today.date,
+      days,
+    }
   }
 
-  function schedule(date: string, service: Service, busy: Booking[]) {
-    const instant = now()
-    const day = calendar(instant).find(d => d.date === date)
-    if (!day) throw new BookingError(400, '本日から14日間の日付を選んでください。')
-    const active = busy.filter(b => b.date === date && b.status === 'booked')
-    const slots: Slot[] = []
-    for (const [from, to] of day.open ? clinic.hours : []) {
-      for (let m = minutes(from); m + service.minutes <= minutes(to); m += clinic.stepMinutes) {
-        const time = clock(m)
-        const end = clock(m + service.minutes)
-        const future = Date.parse(date + 'T' + time + ':00+09:00') >= instant.getTime()
-        // 終了と開始が同じなら隣接する別枠として扱う。
-        const available = future && !active.some(b => b.time < end && time < b.end)
-        slots.push({ time, end, available })
+  function computeSlotsForDay(
+    date: string,
+    service: PublishedService,
+    busy: readonly (Booking | BusySlot)[],
+    instant: Date,
+  ): Slot[] {
+    const blocks = hoursFor(date)
+    if (blocks.length === 0) return []
+    const cutoffMs = instant.getTime() + clinic.leadTimeMinutes * 60_000
+    const active = busy.filter(
+      (b) => b.date === date && (!('status' in b) || b.status === 'booked'),
+    )
+    const span = service.minutes + service.bufferMinutes
+    const result: Slot[] = []
+    for (const [from, to] of blocks) {
+      for (let m = toMinutes(from); m + span <= toMinutes(to); m += clinic.stepMinutes) {
+        const time = toClock(m)
+        const end = toClock(m + span)
+        const future = zonedToUtcMs(date, time, clinic.timezone) >= cutoffMs
+        const available = future && !active.some((b) => b.time < end && time < b.end)
+        result.push({ time, end, available })
       }
     }
-    return slots
+    return result
   }
 
-  function prepare(date: string, time: string, serviceId: string, quote: string) {
-    const service = services.find(s => s.id === serviceId)
-    if (!service || service.quote !== quote)
-      throw new BookingError(409, 'メニューが変更されました。最新の内容を確認して選び直してください。')
-    // 直前に別の予約が入る場合もあるため、重複の最終判定はDBの排他制約で行う。
-    const slot = schedule(date, service, []).find(s => s.time === time)
-    if (!slot) throw new BookingError(400, '営業時間内の予約枠を選んでください。')
-    if (!slot.available) throw new BookingError(409, 'この枠は予約できません。別の時間を選んでください。')
-    return { date, time, end: slot.end, serviceId, serviceName: service.name, price: service.price }
+  function schedule(
+    date: string,
+    service: PublishedService,
+    busy: readonly (Booking | BusySlot)[],
+  ): Slot[] {
+    const instant = now()
+    const day = calendar(instant).find((d) => d.date === date)
+    if (!day) {
+      throw new BookingError(
+        400,
+        `本日から${clinic.bookingWindowDays}日間の日付を選んでください。`,
+        'OUT_OF_BOOKING_WINDOW',
+      )
+    }
+    if (!day.open) return []
+    return computeSlotsForDay(date, service, busy, instant)
   }
 
-  function slots(date: string, serviceId: string, busy: Booking[]) {
-    const service = services.find(s => s.id === serviceId)
-    if (!service) throw new BookingError(400, 'メニューを選んでください。')
+  function slots(date: string, serviceId: string, busy: readonly (Booking | BusySlot)[]): Slot[] {
+    const service = clinic.services.find((s) => s.id === serviceId)
+    if (!service) {
+      throw new BookingError(400, 'メニューを選んでください。', 'VALIDATION_ERROR')
+    }
     return schedule(date, service, busy)
   }
 
-  return { info, prepare, slots }
+  function availability(
+    serviceId: string,
+    busy: readonly (Booking | BusySlot)[],
+  ): DayAvailability[] {
+    const service = clinic.services.find((s) => s.id === serviceId)
+    if (!service) {
+      throw new BookingError(400, 'メニューを選んでください。', 'VALIDATION_ERROR')
+    }
+    const instant = now()
+    const days = calendar(instant)
+    return days.map((day) => {
+      if (!day.open) {
+        return { date: day.date, open: false, availableCount: 0, firstAvailableTime: null }
+      }
+      const daySlots = computeSlotsForDay(day.date, service, busy, instant)
+      const openSlots = daySlots.filter((s) => s.available)
+      return {
+        date: day.date,
+        open: true,
+        availableCount: openSlots.length,
+        firstAvailableTime: openSlots[0]?.time ?? null,
+      }
+    })
+  }
+
+  function prepare(date: string, time: string, serviceId: string, quote: string): PreparedBooking {
+    const service = clinic.services.find((s) => s.id === serviceId)
+    if (!service || service.quote !== quote) {
+      throw new BookingError(
+        409,
+        'メニューが変更されました。最新の内容を確認して選び直してください。',
+        'QUOTE_STALE',
+      )
+    }
+    const slot = schedule(date, service, []).find((s) => s.time === time)
+    if (!slot) {
+      throw new BookingError(400, '営業時間内の予約枠を選んでください。', 'INVALID_SLOT')
+    }
+    if (!slot.available) {
+      throw new BookingError(
+        409,
+        'この枠は受付締切を過ぎているため予約できません。別の時間を選んでください。',
+        'BOOKING_CUTOFF',
+      )
+    }
+    return {
+      date,
+      time,
+      end: slot.end,
+      serviceId,
+      serviceName: service.name,
+      price: service.price,
+    }
+  }
+
+  return {
+    timezone: clinic.timezone,
+    locale: clinic.locale,
+    currency: clinic.currency,
+    bookingWindowDays: clinic.bookingWindowDays,
+    leadTimeMinutes: clinic.leadTimeMinutes,
+    currentZonedNow,
+    hoursFor,
+    info,
+    slots,
+    availability,
+    prepare,
+  }
+}
+
+export function scheduleFor(config: unknown, now: () => Date = () => new Date()) {
+  return scheduleFromCompiled(compileClinic(config), now)
 }

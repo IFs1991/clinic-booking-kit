@@ -1,11 +1,19 @@
 {
+  "$schema": "./clinic.schema.json",
   "name": "こもれび鍼灸院",
+  "timezone": "Asia/Tokyo",
+  "locale": "ja-JP",
+  "currency": "JPY",
+  "bookingWindowDays": 14,
+  "leadTimeMinutes": 0,
   "hours": [["09:00", "12:00"], ["13:00", "18:00"]],
+  "weekdayHours": {},
   "closedWeekdays": [0],
+  "closedDates": [],
   "stepMinutes": 30,
   "services": [
-    { "id": "first",   "name": "初めての方",    "minutes": 60, "price": 7500 },
-    { "id": "regular", "name": "鍼灸施術",      "minutes": 45, "price": 5500 },
-    { "id": "short",   "name": "ポイント施術",  "minutes": 30, "price": 3800 }
+    { "id": "first", "name": "初めての方", "minutes": 60, "bufferMinutes": 0, "price": 7500 },
+    { "id": "regular", "name": "鍼灸施術", "minutes": 45, "bufferMinutes": 0, "price": 5500 },
+    { "id": "short", "name": "ポイント施術", "minutes": 30, "bufferMinutes": 0, "price": 3800 }
   ]
 }

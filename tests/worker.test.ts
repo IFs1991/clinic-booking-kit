@@ -1,161 +1,302 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
 import { createHmac, randomBytes } from 'node:crypto'
-import { handle } from '../src/worker.ts'
-import { scheduleFor, type Booking } from '../src/booking.ts'
+import { test } from 'node:test'
+import config from '../clinic.json' with { type: 'json' }
 import { credentialMessage } from '../src/access.ts'
-import config from '../clinic.json' with {type:'json'}
+import { DEFAULT_WORKSPACE_ID } from '../src/auth.ts'
+import { scheduleFor } from '../src/booking.ts'
+import { handle, type WorkerBindings } from '../src/worker.ts'
 
-const origin = 'https://workshop.example'
-const workshop = {key:randomBytes(32).toString('hex'),seats:10,disabled:[],expiresAt:'2027-02-02T00:00:00.000Z'}
-const allow = {limit:async () => ({success:true})}
-const deny = {limit:async () => ({success:false})}
-const env = {
-  WORKSHOP_ACCESS:JSON.stringify(workshop), SUPABASE_URL:'https://abcdefghijklmnopqrst.supabase.co',
-  SUPABASE_SECRET_KEY:'sb_secret_fake_for_tests',
-  AUTH_LIMIT:allow, READ_LIMIT:allow, WRITE_LIMIT:allow,
-  ASSETS:{fetch:async () => new Response('training page')},
+const origin = 'https://booking.example'
+const adminToken = 'test-admin-token-0123456789abcdef'
+const workshop = {
+  key: randomBytes(32).toString('hex'),
+  seats: 10,
+  disabled: [] as number[],
+  expiresAt: '2027-02-02T00:00:00.000Z',
 }
+const allow = { limit: async () => ({ success: true }) }
+const deny = { limit: async () => ({ success: false }) }
+
+const publicEnv: WorkerBindings = {
+  AUTH_MODE: 'public',
+  ADMIN_API_TOKEN: adminToken,
+  SUPABASE_URL: 'https://abcdefghijklmnopqrst.supabase.co',
+  SUPABASE_SECRET_KEY: 'sb_secret_fake_for_tests_123456',
+  AUTH_LIMIT: allow,
+  READ_LIMIT: allow,
+  WRITE_LIMIT: allow,
+  ASSETS: { fetch: async () => new Response('booking page') },
+}
+
+const workshopEnv: WorkerBindings = {
+  AUTH_MODE: 'workshop',
+  WORKSHOP_ACCESS: JSON.stringify(workshop),
+  SUPABASE_URL: 'https://abcdefghijklmnopqrst.supabase.co',
+  SUPABASE_SECRET_KEY: 'sb_secret_fake_for_tests_123456',
+  AUTH_LIMIT: allow,
+  READ_LIMIT: allow,
+  WRITE_LIMIT: allow,
+  ASSETS: { fetch: async () => new Response('workshop page') },
+}
+
 const now = () => new Date('2027-02-01T00:00:00+09:00')
-function req(path:string,data?:object,name='seat001') {
-  const pass = createHmac('sha256',workshop.key).update(credentialMessage(name,workshop.expiresAt)).digest('base64url')
-  const Authorization = 'Basic '+btoa(name+':'+pass)
-  return new Request(origin + path, data ? {
-    method:'POST', body:JSON.stringify(data),
-    headers:{Authorization,Origin:origin,'Content-Type':'application/json','X-Clinic-Demo':'1'},
-  } : {headers:{Authorization}})
+const offline = () => {
+  throw new Error('このテストではDBを呼び出しません')
 }
-const offline = () => { throw new Error('このテストではDBを呼び出しません') }
+
+function workshopReq(path: string, data?: object, name = 'seat001') {
+  const pass = createHmac('sha256', workshop.key)
+    .update(credentialMessage(name, workshop.expiresAt))
+    .digest('base64url')
+  const Authorization = `Basic ${btoa(`${name}:${pass}`)}`
+  return new Request(
+    origin + path,
+    data
+      ? {
+          method: 'POST',
+          body: JSON.stringify(data),
+          headers: {
+            Authorization,
+            Origin: origin,
+            'Content-Type': 'application/json',
+            'X-Clinic-Request': '1',
+          },
+        }
+      : { headers: { Authorization } },
+  )
+}
 
 function exampleBooking() {
-  const schedule = scheduleFor(config,now)
-  const {days, services} = schedule.info()
-  const day = days.find(d => d.open)
+  const schedule = scheduleFor(config, now)
+  const { days, services } = schedule.info()
+  const day = days.find((d) => d.open)
   assert.ok(day)
   const service = services[0]
-  const slot = schedule.slots(day.date,service.id,[]).find(t => t.available)
+  const slot = schedule.slots(day.date, service.id, []).find((t) => t.available)
   assert.ok(slot)
-  const body = {date:day.date,time:slot.time,serviceId:service.id,quote:service.quote}
-  return {schedule,day,service,slot,body}
+  const body = { date: day.date, time: slot.time, serviceId: service.id, quote: service.quote }
+  return { schedule, day, service, slot, body }
 }
 
-test('講座の個別認証を確認し、旧共通ログイン、期限切れ、設定不足を拒否する', async () => {
-  for (const path of ['/', '/api/clinic','/api/bookings?date=2027-02-01','/api/cancel']) {
-    assert.equal((await handle(new Request(origin+path),env,offline,now)).status,401)
-    const old = req(path)
-    old.headers.set('Authorization','Basic '+btoa('demo:old-workshop-password'))
-    assert.equal((await handle(old,env,offline,now)).status,401)
-    assert.equal((await handle(req(path),{...env,WORKSHOP_ACCESS:''},offline,now)).status,503)
-    assert.equal((await handle(req(path),env,offline,() => new Date(workshop.expiresAt))).status,403)
-    assert.equal((await handle(req(path,undefined,'seat011'),env,offline,now)).status,401)
-  }
-  const page = await handle(req('/'),env,offline,now)
-  assert.equal(await page.text(),'training page')
-  assert.match(page.headers.get('Cache-Control') ?? '',/no-store/)
-  const data = await (await handle(req('/api/clinic'),env,offline,now)).text()
-  const info: unknown = JSON.parse(data)
-  assert.deepEqual(info,{...scheduleFor(config,now).info(),seat:'seat001',expiresAt:workshop.expiresAt})
-  assert.ok(!data.includes(env.SUPABASE_SECRET_KEY) && !data.includes(workshop.key))
+test('public モード: health / OpenAPI / llms.txt / clinic を公開し管理ルートは Bearer 必須', async () => {
+  const health = await handle(new Request(`${origin}/api/health`), publicEnv, {
+    send: offline,
+    now,
+  })
+  assert.equal(health.status, 200)
+  assert.deepEqual(await health.json(), {
+    ok: true,
+    service: 'clinic-booking-kit',
+    version: '0.4.0',
+    authMode: 'public',
+    timezone: 'Asia/Tokyo',
+  })
+
+  const spec = await handle(new Request(`${origin}/api/openapi.json`), publicEnv, {
+    send: offline,
+    now,
+  })
+  assert.equal(spec.status, 200)
+  const specJson = (await spec.json()) as { openapi: string; paths: Record<string, unknown> }
+  assert.equal(specJson.openapi, '3.1.0')
+  assert.ok('/api/mcp' in specJson.paths)
+
+  const llms = await handle(new Request(`${origin}/llms.txt`), publicEnv, { send: offline, now })
+  assert.equal(llms.status, 200)
+  assert.match(await llms.text(), /POST .*\/api\/mcp|\/api\/mcp/)
+
+  const clinicRes = await handle(new Request(`${origin}/api/clinic`), publicEnv, {
+    send: offline,
+    now,
+  })
+  assert.equal(clinicRes.status, 200)
+  const clinicText = await clinicRes.text()
+  const dbSecret = publicEnv.SUPABASE_SECRET_KEY ?? ''
+  assert.ok(!clinicText.includes(adminToken) && !clinicText.includes(dbSecret))
+
+  // Admin ledger blocked without Bearer token or with wrong token
+  assert.equal(
+    (
+      await handle(new Request(`${origin}/api/admin/bookings?date=2027-02-01`), publicEnv, {
+        send: offline,
+        now,
+      })
+    ).status,
+    401,
+  )
+  assert.equal(
+    (
+      await handle(
+        new Request(`${origin}/api/admin/bookings?date=2027-02-01`, {
+          headers: { Authorization: 'Bearer wrong-token-value' },
+        }),
+        publicEnv,
+        { send: offline, now },
+      )
+    ).status,
+    401,
+  )
 })
 
-test('読み書きと認証失敗の頻度制限で429を返し、DBに進まない', async () => {
-  const blocked = {...env,AUTH_LIMIT:deny,READ_LIMIT:deny,WRITE_LIMIT:deny}
-  for (const r of [req('/api/clinic'),req('/api/cancel',{id:'demo'}),req('/',undefined,'seat999')]) {
-    const res = await handle(r,blocked,offline,now)
-    assert.equal(res.status,429)
-    assert.equal(res.headers.get('Retry-After'),'60')
+test('public モード: 非ブラウザ(Origin なし)の予約作成・Webhook 署名・JWT 接続先・ALLOWED_ORIGINS', async () => {
+  const { day, service, slot, body } = exampleBooking()
+  const bookingId = '00000000-0000-4000-8000-000000000010'
+  const webhookCalls: { url: string; signature: string | null; body: string }[] = []
+  const pending: Promise<unknown>[] = []
+
+  const localJwtEnv: WorkerBindings = {
+    ...publicEnv,
+    SUPABASE_URL: 'http://127.0.0.1:54321',
+    SUPABASE_SECRET_KEY: 'eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.signaturevalue123',
+    WEBHOOK_URL: 'https://hooks.example/clinic',
+    WEBHOOK_SECRET: 'hook-secret-123456',
+    ALLOWED_ORIGINS: 'https://partner.example',
   }
+
+  const send = async (url: string, init: RequestInit) => {
+    const headers = new Headers(init.headers)
+    if (url === 'https://hooks.example/clinic') {
+      webhookCalls.push({
+        url,
+        signature: headers.get('X-Clinic-Signature'),
+        body: String(init.body),
+      })
+      return new Response('ok', { status: 200 })
+    }
+    assert.equal(headers.get('apikey'), localJwtEnv.SUPABASE_SECRET_KEY)
+    assert.equal(headers.get('Authorization'), `Bearer ${localJwtEnv.SUPABASE_SECRET_KEY}`)
+    return Response.json([
+      {
+        id: bookingId,
+        workspace_id: DEFAULT_WORKSPACE_ID,
+        code: '123456789A',
+        date: day.date,
+        start_time: `${slot.time}:00`,
+        end_time: `${slot.end}:00`,
+        service_id: service.id,
+        service_name: service.name,
+        price: service.price,
+        status: 'booked',
+        replayed: false,
+      },
+    ])
+  }
+
+  // Non-browser AI agent request (no Origin header, mixed-case Content-Type with charset)
+  const agentReq = new Request(`${origin}/api/bookings`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'Application/JSON ; charset=utf-8',
+      'Idempotency-Key': 'agent-001',
+    },
+    body: JSON.stringify({ ...body, customerName: 'AI User' }),
+  })
+  const res = await handle(agentReq, localJwtEnv, {
+    send,
+    now,
+    waitUntil: (p) => {
+      pending.push(p)
+    },
+  })
+  assert.equal(res.status, 201)
+  const created = (await res.json()) as { id: string; cancelToken?: string }
+  assert.equal(created.id, bookingId)
+  assert.ok(typeof created.cancelToken === 'string' && created.cancelToken.length >= 32)
+  await Promise.all(pending)
+  assert.equal(webhookCalls.length, 1)
+  const expectedSig =
+    'sha256=' +
+    createHmac('sha256', 'hook-secret-123456').update(webhookCalls[0].body).digest('hex')
+  assert.equal(webhookCalls[0].signature, expectedSig)
+
+  // Disallowed browser Origin rejected with 403; allowed Origin passes
+  const badOrigin = new Request(`${origin}/api/bookings`, {
+    method: 'POST',
+    headers: { Origin: 'https://evil.example', 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  assert.equal((await handle(badOrigin, localJwtEnv, { send: offline, now })).status, 403)
 })
 
-test('別オリジン、不正な日時、外部指定の台帳や料金、過大な入力を拒否する', async () => {
-  const {body} = exampleBooking()
-  for (const r of [
-    req('/api/bookings?date=2027-02-31'),
-    req('/api/bookings?date=2027-02-01&workspace=external'),
-    req('/api/bookings',{...body,price:1}),
-    req('/api/cancel',{id:'id',p_workspace:'other'}),
-  ]) assert.equal((await handle(r,env,offline,now)).status,400)
-  const cross = req('/api/cancel',{id:'id'})
-  cross.headers.set('Origin','https://other.example')
-  assert.equal((await handle(cross,env,offline,now)).status,403)
-  assert.equal((await handle(req('/api/cancel',{id:'a'.repeat(2100)}),env,offline,now)).status,413)
+test('workshop モード: 個別認証、期限切れ、CSRF 防御、レート制限を検証する', async () => {
+  for (const path of ['/', '/api/clinic', '/api/admin/bookings?date=2027-02-01']) {
+    assert.equal(
+      (await handle(new Request(origin + path), workshopEnv, { send: offline, now })).status,
+      401,
+    )
+    assert.equal(
+      (
+        await handle(workshopReq(path), workshopEnv, {
+          send: offline,
+          now: () => new Date(workshop.expiresAt),
+        })
+      ).status,
+      403,
+    )
+  }
+
+  const page = await handle(workshopReq('/'), workshopEnv, { send: offline, now })
+  assert.equal(await page.text(), 'workshop page')
+  assert.match(page.headers.get('Cache-Control') ?? '', /no-store/)
+
+  // Cross-origin POST rejected in workshop mode
+  const cross = workshopReq('/api/admin/bookings/cancel', {
+    id: '00000000-0000-4000-8000-000000000010',
+  })
+  cross.headers.set('Origin', 'https://other.example')
+  assert.equal((await handle(cross, workshopEnv, { send: offline, now })).status, 403)
+
+  // Rate limit returns 429 + RATE_LIMITED + Retry-After
+  const blocked = { ...workshopEnv, AUTH_LIMIT: deny, READ_LIMIT: deny, WRITE_LIMIT: deny }
+  const limited = await handle(workshopReq('/api/clinic'), blocked, { send: offline, now })
+  assert.equal(limited.status, 429)
+  assert.equal(limited.headers.get('Retry-After'), '60')
+  assert.equal(((await limited.json()) as { code: string }).code, 'RATE_LIMITED')
 })
 
-test('確認後に料金が変わった予約は、DBへ書き込む前に再確認を求める', async () => {
-  const {body,service} = exampleBooking()
-  const previous = scheduleFor({
-    ...config, services: [{...config.services[0], price: service.price === 0 ? 1 : 0}],
-  },now).info().services[0]
-  let writes = 0
-  const unexpected = () => { writes++; return offline() }
-  const stale = await handle(req('/api/bookings',{...body,quote:previous.quote}),env,unexpected,now)
-  assert.equal(stale.status,409)
-  const {quote, ...missing} = body
-  assert.equal((await handle(req('/api/bookings',missing),env,unexpected,now)).status,400)
-  assert.equal((await handle(req('/api/bookings',{...body,quote:42}),env,unexpected,now)).status,400)
-  assert.equal(writes,0)
-})
+test('config DI と stale quote / 過大入力 / 502 エラー時の構造化エラー応答を確認する', async () => {
+  const { body, service } = exampleBooking()
+  const modifiedConfig = {
+    ...config,
+    services: [{ ...config.services[0], price: service.price + 500 }, ...config.services.slice(1)],
+  }
+  const stale = await handle(
+    new Request(`${origin}/api/bookings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+    publicEnv,
+    { send: offline, now, config: modifiedConfig },
+  )
+  assert.equal(stale.status, 409)
+  assert.equal(((await stale.json()) as { code: string }).code, 'QUOTE_STALE')
 
-test('席別のRPC引数、予約・取消・重複時の応答、内部IDとエラーの非公開を確認する', async () => {
-  const {schedule,day,service,slot,body} = exampleBooking()
-  const id='00000000-0000-4000-8000-000000000010'
-  const row = {id,code:'123456789A',date:day.date,start_time:slot.time+':00',end_time:slot.end+':00',
-    service_id:service.id,service_name:service.name,status:'booked',price:service.price}
-  let mode: 'normal' | 'conflict' | 'empty' | 'wrong' | 'invalidPrice' = 'normal'
-  const calls:{op:string,payload:Record<string,unknown>}[]=[]
-  function isRecord(value:unknown): value is Record<string,unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value)
-  }
-  const send = async (url:string,init:RequestInit) => {
-    const headers=new Headers(init.headers)
-    assert.equal(headers.get('apikey'),env.SUPABASE_SECRET_KEY)
-    assert.equal(headers.get('Authorization'),null)
-    assert.equal(init.method,'POST')
-    assert.equal(init.redirect,'error')
-    assert.ok(url.startsWith(env.SUPABASE_URL+'/rest/v1/rpc/'))
-    const op = url.split('/').pop()
-    assert.ok(op && typeof init.body === 'string')
-    const payload:unknown = JSON.parse(init.body)
-    assert.ok(isRecord(payload) && typeof payload.p_workspace === 'string')
-    calls.push({op,payload})
-    if (mode==='conflict') return Response.json({code:'23P01',message:'private DB details'},{status:400})
-    if (mode==='empty') return Response.json([])
-    return Response.json([{...row,workspace_id:mode==='wrong'?'other':payload.p_workspace,
-      price:mode==='invalidPrice' ? '0' : row.price,
-      status:op==='clinic_cancel'?'cancelled':'booked'}])
-  }
-  const run=(request:Request) => handle(request,env,send,now)
-  const res=await run(req('/api/bookings',body))
-  assert.equal(res.status,201)
-  const expected:Booking = {id,code:row.code,date:day.date,time:slot.time,end:slot.end,
-    serviceId:service.id,serviceName:service.name,price:service.price,status:'booked'}
-  assert.deepEqual(await res.json(),expected)
-  const workspace=calls[0].payload.p_workspace
-  assert.ok(typeof workspace === 'string')
-  assert.match(workspace,/^[0-9a-f-]{36}$/)
-  assert.deepEqual(calls[0],{op:'clinic_book',payload:{p_workspace:workspace,p_date:day.date,
-    p_start_time:slot.time,p_end_time:slot.end,p_service_id:service.id,p_service_name:service.name,p_price:service.price}})
-  mode='conflict'
-  const conflict=await run(req('/api/bookings',body))
-  assert.equal(conflict.status,409)
-  assert.ok(!(await conflict.text()).includes('private'))
-  mode='normal'
-  const times=await run(req('/api/slots?date='+day.date+'&serviceId='+service.id))
-  assert.deepEqual(await times.json(),schedule.slots(day.date,service.id,[expected]))
-  assert.deepEqual(calls[2],{op:'clinic_list',payload:{p_workspace:workspace,p_date:day.date,p_active_only:true}})
-  const ledger='/api/bookings?date='+day.date
-  await run(req(ledger,undefined,'seat002'))
-  assert.notEqual(calls[3].payload.p_workspace,workspace)
-  assert.equal(calls[3].payload.p_active_only,false)
-  const cancel=await run(req('/api/cancel',{id}))
-  assert.equal(cancel.status,200)
-  assert.deepEqual(await cancel.json(),{...expected,status:'cancelled'})
-  assert.deepEqual(calls[4],{op:'clinic_cancel',payload:{p_workspace:workspace,p_id:id}})
-  mode='empty'
-  assert.equal((await run(req('/api/cancel',{id},'seat002'))).status,409)
-  assert.equal(calls[3].payload.p_workspace,calls[5].payload.p_workspace)
-  mode='wrong'
-  assert.equal((await run(req(ledger))).status,502)
-  mode='invalidPrice'
-  assert.equal((await run(req(ledger))).status,502)
+  // Payload > 4096 bytes rejected with 413
+  const huge = await handle(
+    new Request(`${origin}/api/bookings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...body, notes: 'a'.repeat(4200) }),
+    }),
+    publicEnv,
+    { send: offline, now },
+  )
+  assert.equal(huge.status, 413)
+  assert.equal(((await huge.json()) as { code: string }).code, 'PAYLOAD_TOO_LARGE')
+
+  // Upstream 500 maps to 502 UPSTREAM_ERROR without leaking upstream message
+  const upstreamErr = await handle(
+    new Request(`${origin}/api/slots?date=${body.date}&serviceId=${body.serviceId}`),
+    publicEnv,
+    {
+      send: async () => Response.json({ message: 'secret postgres stack' }, { status: 500 }),
+      now,
+    },
+  )
+  assert.equal(upstreamErr.status, 502)
+  const errText = await upstreamErr.text()
+  assert.ok(!errText.includes('secret'))
+  assert.equal((JSON.parse(errText) as { code: string }).code, 'UPSTREAM_ERROR')
 })

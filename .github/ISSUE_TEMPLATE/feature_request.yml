@@ -1,27 +1,27 @@
-name: 改善の提案
-description: 予約ルール、操作方法、教材の説明などの改善を提案します。
+name: 改善・機能の提案
+description: 予約ルール、API / MCP 仕様、UI、運用手順などの改善を提案します。
 body:
   - type: markdown
     attributes:
       value: |
-        **この提案は公開されます。** 架空の例を使い、患者情報、パスワード、秘密鍵、認証ファイルを含めないでください。
-        脆弱性の疑いがある場合は [非公開の報告窓口](https://github.com/IFs1991/clinic-booking-kit/security/advisories/new) を利用してください。
+        **この提案は公開されます。** 架空の例を使い、顧客情報、トークン、秘密鍵を含めないでください。
+        脆弱性の疑いがある場合は Security タブ（Private Vulnerability Reporting）を利用してください。
   - type: textarea
     id: problem
     attributes:
       label: 困っていること
-      description: 誰がどの場面で困るのかを教えてください。
+      description: 誰が（利用者・店舗管理者・AI エージェント・開発者）どの場面で困るのかを教えてください。
     validations:
       required: true
   - type: textarea
     id: proposal
     attributes:
       label: 提案する変更
-      description: どんな操作や説明があると解決できますか。
+      description: どんな設定・API・UI があると解決できますか。
     validations:
       required: true
   - type: textarea
     id: example
     attributes:
       label: 変更後の具体例
-      placeholder: 臨時休診日には新しい予約を受け付けず、既存の予約は台帳に残す。
+      placeholder: 複数スタッフ（resourceId）を指定して空き枠と予約を分離できる。

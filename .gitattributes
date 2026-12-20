@@ -1,2 +1,5 @@
 * text=auto eol=lf
 *.png binary
+
+# Exclude CI/maintenance-only files if desired when archiving via `git archive`
+.github/dependabot.yml export-ignore

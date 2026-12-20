@@ -1,102 +1,82 @@
-# 講師向けのセットアップと配布手順
+# デプロイ・運用セットアップ手順
 
-本リポジトリの [GitHub Actions](../.github/workflows/check.yml) は、手元での検証、公開URLを持つ講座用デモのデプロイ、教材ZIPの配布を分けて扱います。講座用デモと受講者が改造する個別環境には、別々の練習用Supabaseプロジェクトを使います。
+本リポジトリは Cloudflare Workers（`cf` CLI）＋ Supabase PostgreSQL への本番デプロイと、CI/CD による自動検証・リリースを前提に設計されています。
 
-## v0.2.0から移行する場合
+## 1. 事前準備（Supabase + Cloudflare）
 
-**授業時間外に更新してください。** 新しいマイグレーションでテーブルの直接操作を止めるため、旧Workerは台帳を読み書きできなくなります。旧版の予約はDBに残りますが、新しい講座の台帳には表示されません。
+### Supabase（クラウド / カスタムドメイン / ローカル）
 
-1. 下の手順で受講者の認証情報を発行し、`WORKSHOP_ACCESS` を登録します。
-2. DBに [台帳を分離するマイグレーション](../supabase/migrations/20261219010000_workshop_scope.sql) を適用し、v0.3.0のWorkerをデプロイします。自動デプロイでは同じジョブで順に実行します。
-3. 別の認証情報で台帳が分かれていることを確認します。旧版の `WORKSHOP_PASSWORD` は使えないので、GitHubやCloudflare、ローカルの設定に残っていれば削除してください。
+- **Supabase クラウド**: プロジェクトを作成し Data API（`public` スキーマ）を有効化。`SUPABASE_URL` と Secret Key（`sb_secret_...`）を用意します。
+- **カスタムドメイン / セルフホスト / ローカル**: `src/supabase.ts` は任意の `https://` URL（およびローカル開発の `http://127.0.0.1:...`）と、`sb_secret_...` または `service_role` JWT キーの両方に対応しています。
+- **マイグレーション適用（手動初回）**:
 
-## 1. 接続先を決める
-
-- 空の練習用Supabaseプロジェクトを作成します。Data APIを有効にし、`public` スキーマを対象にします。標準URL `https://<20文字のproject ref>.supabase.co` を使います。
-- Cloudflareは、講座用に使えるアカウントと Workers の配信先を用意します。既存のWorkerと重ならない名前を [cloudflare.config.ts](../cloudflare.config.ts) の `worker.name` に指定します。初期値は `clinic-booking-kit` です。
-- `git clone` した場合は通常、取得元が `origin` になります。ブランチやタグを送る前に `git remote -v` で対象を確認してください。配布ZIPには Git 履歴もリモート設定も含まれません。自分の環境で自動デプロイを試す場合は、自分のフォークで設定します。
-
-## 2. 初回のDB設定
-
-**GitHubで自動デプロイする場合**は、次の設定を終えてから既定ブランチにpushします。ワークフローが適用履歴を確認して、未適用のSQLを実行します。
-
-**手元で先に動かす場合**は、Node.js 24と `npm ci` の実行後、Supabase CLIにログインします。以下の `YOUR_PROJECT_REF` は、練習用プロジェクトの実際のIDに置き換えます。
-
-```sh
+```bash
 npx supabase login
 npx supabase db push --remote=YOUR_PROJECT_REF --dry-run --skip-vault
 npx supabase db push --remote=YOUR_PROJECT_REF --skip-vault
 ```
 
-表示された接続先と変更内容を確認して進めます。新規DBでは [テーブル作成](../supabase/migrations/20261219000000_create_clinic_bookings.sql) と [台帳の分離](../supabase/migrations/20261219010000_workshop_scope.sql) までを順に適用します。別途SQLエディタで同じファイルを実行すると、CLIの適用履歴とずれるため注意してください。
+新規環境では `supabase/migrations/` 配下の SQL が時系列順に適用されます。適用済みマイグレーションは書き換えず、変更時は新しい SQL ファイルを追加してください。
 
-## 3. 受講者の認証情報を発行する
+### Cloudflare Workers
 
-Node.js 24系と `npm ci` の準備ができたPCで、教材のルートから実行します。
+- [cloudflare.config.ts](../cloudflare.config.ts) の `worker.name` を自分のアカウント内で一意な名前に設定します。
+- **リージョナル DB 近接配置（Placement）**: Supabase のリージョンに合わせて [cloudflare.config.ts](../cloudflare.config.ts) に `placement` を設定すると往復遅延を抑えられます（例: 東京リージョンの Supabase なら `placement: { mode: 'targeted', region: 'aws:ap-northeast-1' }`、複数バックエンドや未定の場合は `placement: { mode: 'smart' }`）。
+- **Rate Limiting Namespace**: `cloudflare.config.ts` の `AUTH_LIMIT` / `READ_LIMIT` / `WRITE_LIMIT` の `namespace`（`61031`〜`61033`）は Cloudflare アカウント単位の数値 ID です。同一アカウント内の別 Worker と競合する場合は別番号へ変更してください。
 
-```sh
+## 2. 環境変数・シークレット設定
+
+### 本番スターターモード（推奨・既定）
+
+| 変数 / Secret | 種別 | 用途 |
+| --- | --- | --- |
+| `SUPABASE_URL` | Secret / Var | Supabase API URL（例: `https://<ref>.supabase.co` またはカスタムドメイン） |
+| `SUPABASE_SECRET_KEY` | Secret | Data API Secret Key（`sb_secret_...`）または `service_role` JWT |
+| `ADMIN_API_TOKEN` | Secret | 管理台帳・`/api/admin/*`・管理 MCP ツール用の 16 文字以上のランダムトークン（例: `openssl rand -base64 32`） |
+| `DEFAULT_WORKSPACE_ID` | Var（任意） | テナント識別子 UUID（未設定時は `10000000-0000-4000-8000-000000000001`） |
+| `ALLOWED_ORIGINS` | Var（任意） | 外部サイトから予約 API を叩く場合の許可 Origin（カンマ区切り） |
+| `WEBHOOK_URL` | Secret（任意） | 予約作成・キャンセル通知先 HTTPS URL |
+| `WEBHOOK_SECRET` | Secret（任意） | Webhook 署名用秘密鍵（`X-Clinic-Signature: sha256=<hex>` を付与） |
+
+ローカル開発では [.dev.vars.example](../.dev.vars.example) を `.dev.vars` にコピーして設定し、`npm run dev` で起動します。
+
+### オプション：講座（Workshop）モード
+
+複数受講者へ個別の隔離ワークスペース（Basic 認証・有効期限付き）を配布する場合は、`ADMIN_API_TOKEN` を使わず `AUTH_MODE=workshop` と `WORKSHOP_ACCESS` を設定します。
+
+```bash
 npm run seats -- 10 24
 ```
 
-引数は人数と発行からの有効時間です。省略時は10人、24時間。自分用には `npm run seats -- 1 24` が使えます。発行のたびにホームディレクトリの `clinic-booking-access/` の下に新しいフォルダができます。
+ホームディレクトリの `clinic-booking-access/session-*` に `worker.txt`（講師専用の `WORKSHOP_ACCESS` JSON）と `seat001.txt`〜`seat010.txt` が生成されます。特定の席だけ停止する場合は `WORKSHOP_ACCESS` の `disabled` 配列に番号を追加して再デプロイします。
 
-| ファイル | 扱い方 |
-| --- | --- |
-| `worker.txt` | 講師専用。1行のJSONを `WORKSHOP_ACCESS` に設定する。受講者には渡さない |
-| `seat001.txt`、`seat002.txt` など | 1人分のBasic認証用ユーザー名とパスワード。講座用のHTTPS URLと本人分のファイルだけを、個別の非公開経路で渡す |
+## 3. GitHub Actions 自動デプロイ設定
 
-発行先のフォルダはGitに含めず、画面共有やAIへの貼り付けを避けます。ローカルでは [設定例](../.dev.vars.example) を `.dev.vars` にコピーし、`WORKSHOP_ACCESS='<worker.txtの1行のJSON>'` の形で設定します。GitHub Secretsには外側のシングルクォートを付けず、JSONだけを登録します。
-
-### 停止・期限切れ・再発行
-
-- 1人だけ停止する場合は、現在の `WORKSHOP_ACCESS` のJSONで、停止する番号を `disabled` 配列に追加します。例として `"disabled":[2]` は `seat002` を停止します。既存の停止番号も残し、ほかの項目を保ったまま再デプロイします。手元では設定を更新後に開発サーバーを再起動します。
-- 期限が切れると、画面とAPIの新しいリクエストは拒否されます。DBの行は自動削除されません。すでに表示された台帳はブラウザを閉じるまで残る場合があります。
-- 新たに発行した `worker.txt` を反映すると、全員の認証情報が切り替わります。同じ席番号でも過去の台帳にはアクセスできません。ログインし直すときは、以前のプライベートウィンドウをすべて閉じてから新しいものを開きます。
-
-## 4. GitHubの設定
-
-GitHub Actionsを有効にし、Environment `workshop` を作成します。デプロイ可能なブランチを既定ブランチに限定します。最初はリポジトリ変数 `ENABLE_WORKSHOP_DEPLOY` を未設定にして、CIの成功を先に確認できます。
+Environment `production` を作成し、デプロイ許可ブランチを既定ブランチ（`main`）に限定した上で以下を設定します。
 
 | 設定場所 | 名前 | 値・用途 |
 | --- | --- | --- |
-| workshop の Variables | `SUPABASE_PROJECT_REF` | 講座用プロジェクトID。WorkerのURL設定にも同じIDを使う |
-| workshop の Variables | `CLOUDFLARE_ACCOUNT_ID` | 講座用アカウントの32桁のID |
-| workshop の Secrets | `SUPABASE_ACCESS_TOKEN` | マイグレーションを実行できるSupabase CLI用のトークン |
-| workshop の Secrets | `SUPABASE_SECRET_KEY` | 同じプロジェクトの `sb_secret_` から始まるData API用のシークレットキー |
-| workshop の Secrets | `CLOUDFLARE_API_TOKEN` | 対象アカウントのWorkersをデプロイできるトークン |
-| workshop の Secrets | `WORKSHOP_ACCESS` | 今回発行した `worker.txt` の1行のJSON |
-| Repository の Variables | `ENABLE_WORKSHOP_DEPLOY` | 自動デプロイを開始するときに `true` を設定 |
+| `production` Variables | `SUPABASE_PROJECT_REF` | Supabase プロジェクト ID（マイグレーション適用に使用） |
+| `production` Variables | `SUPABASE_URL`（任意） | カスタムドメインを使う場合のみ指定（未設定時は `SUPABASE_PROJECT_REF` から自動構成） |
+| `production` Variables | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare アカウント ID（32桁 hex） |
+| `production` Secrets | `SUPABASE_ACCESS_TOKEN` | Supabase CLI マイグレーション用アクセストークン |
+| `production` Secrets | `SUPABASE_SECRET_KEY` | Supabase Data API 秘密鍵 |
+| `production` Secrets | `ADMIN_API_TOKEN` | 管理者 API / 台帳用トークン（16文字以上） |
+| `production` Secrets | `CLOUDFLARE_API_TOKEN` | Workers デプロイ権限付きトークン |
+| `production` Secrets | `WEBHOOK_URL` / `WEBHOOK_SECRET`（任意） | 非同期通知 Webhook 設定 |
+| `production` Secrets | `WORKSHOP_ACCESS`（任意） | 講座モードを使う場合のみ設定 |
+| Repository Variables | `ENABLE_DEPLOY` | 自動デプロイを有効にするとき `true` を設定 |
 
-最後のフラグだけはジョブ開始前に参照するため、リポジトリレベルに設定します。設定しても過去のpushは再実行されません。次回の既定ブランチへのpushで反映します。Cloudflareに送る値は、プロジェクトURL、Data APIのシークレットキー、講座の認証設定の3つです。
+## 4. CI/CD の動作とリリース
 
-**Secretsを更新しただけでは稼働中のWorkerには反映されません。** 既定ブランチへのpushでデプロイを実行し、反映を確認してください。
+- **PR / ブランチ push / 手動実行**: 3 OS で `lint`・`typecheck`・`test`、PostgreSQL 17 コンテナで全マイグレーション＋同時予約テスト、ZIP 生成＋展開後の `npm run check`・`npm run test:browser` を実行。
+- **既定ブランチ push（`ENABLE_DEPLOY=true`）**: 検証済みビルドを使い、Supabase マイグレーション適用 → Cloudflare Worker 配備を実行。
+- **`vX.Y.Z` タグ push**: `package.json` のバージョンと一致することを検証し、ZIP と SHA-256 を GitHub Releases に公開。
 
-## 5. いつ何が動くか
+配布用アーカイブの作成は `npm run package:zip` です。`.gitattributes` の `export-ignore` に従うため、ファイル追加のたびにリストを手動更新する必要はありません（ただし秘密ファイルが誤ってコミットされている場合は自動的に失敗します）。
 
-| 操作 | 結果 |
-| --- | --- |
-| ブランチにpush、PR、手動の Run workflow | 3 OSの型検査とテスト、独立したPostgreSQL 17のSQL検証、教材ZIP作成、展開後の再テスト、Chromeでの画面検証、Workersビルド・dry-run |
-| 既定ブランチにpushし、自動デプロイが有効 | 上記が全て成功したら、最新コミットと設定を照合。Supabaseの変更を事前確認・適用し、検証済みのWorkersビルドを配備 |
-| 既定ブランチの履歴上にあるコミットの `vX.Y.Z` タグをpush | タグと `package.json` のバージョン一致を検査し、ZIPとSHA-256をGitHub Releasesに登録。クラウドへの再デプロイは行わない |
+## 5. 障害・ロールバック対応
 
-PRは本番用の認証情報を必要としません。手動実行はテスト専用です。CDを止めるには、リポジトリ変数を `false` にします。すでに動いているジョブには遡及しません。講座で使う前に、ログイン、予約の確定、別タブとの衝突、台帳への反映、キャンセルと再予約を架空データで確認します。
-
-## 6. 教材を再配布する
-
-Git履歴のある作業フォルダで `npm run package:zip` を実行すると、最後にコミットした版から `dist/` にZIPとSHA-256を作ります。配布対象は [scripts/package.ts](../scripts/package.ts) で管理します。新規ソースを加えたら一覧も更新し、秘密情報を含むファイルを追跡しないでください。GitHub標準のソースアーカイブには追跡ファイルが含まれるため、コミット前の確認も必要です。
-
-配布する版では `package.json` と `package-lock.json` のバージョンをそろえてコミットし、CIを確認してから対応するタグだけをpushします。例として、ローカルに `v0.3.0` が存在し、リモートの既定ブランチに対象コミットを反映した後は `git push origin v0.3.0` で配布できます。GitHubのリポジトリが非公開なら、受講者が取得できるか事前に確認してください。
-
-## 7. 失敗した場合
-
-- **DBの事前確認・適用で失敗**した場合、その実行でWorkerは更新されません。対象ref、トークン、適用履歴を確認します。
-- **DBの更新後にWorkersの配備で失敗**した場合、DB変更は適用済みの可能性があります。適用履歴を確認し、新しいDBに対応したWorkerの配備を再試行します。
-- **デプロイ後に不具合**が出た場合、自動デプロイを止め、現在のDBと認証情報に対応したWorkerで修正します。旧版の共通認証には戻さないでください。DBは必要に応じて新しい修正マイグレーションを追加します。共有DBのリセットや適用済みファイルの書き換えは避けます。
-- **タグとバージョンが違う**場合、リリースは作成されません。配布済みのタグを移動せず、新しい版を用意します。
-
-## 参考資料
-
-- [Supabase CLI のv3への移行](https://supabase.com/changelog/supabase-cli-v3)
-- [Supabase API keys](https://supabase.com/docs/guides/getting-started/api-keys)
-- [Cloudflare CLI の CI 設定](https://developers.cloudflare.com/cf/ci/)
-- [GitHub CLI のリリース作成](https://cli.github.com/manual/gh_release_create)
+- **5xx / 502 が発生した場合**: Cloudflare Workers Logs で `supabase.rpc_error` / `supabase.network_error` / `worker.unhandled_error` の構造化 JSON ログを確認してください（秘密鍵・PII はログに出力されません）。
+- **外形監視**: 認証不要の `GET /api/health` を監視エンドポイントに指定できます。
+- **DB 更新後に Worker 配備が失敗した場合**: マイグレーションは後方互換（追加のみ）で設計されているため、原因解消後に Worker 配備を再実行してください。適用済み DB のリセットは行わないでください。

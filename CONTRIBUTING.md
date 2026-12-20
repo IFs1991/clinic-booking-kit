@@ -1,33 +1,38 @@
-# 変更の進め方
+# コントリビューションガイド
 
-教材の説明の修正、再現テストの追加、画面の改善も歓迎します。最初に[参加するときの約束](CODE_OF_CONDUCT.md)を確認してください。
+機能改善、バグ修正、予約ルール追加、ドキュメント改善を歓迎します。参加前に [行動規範](CODE_OF_CONDUCT.md) と [AGENTS.md](AGENTS.md)（設計不変条件）を確認してください。
 
 ## 相談と報告
 
-- 通常の不具合や改善案は [Issue フォーム](https://github.com/IFs1991/clinic-booking-kit/issues/new/choose)から送れます。架空の設定、再現手順、期待した結果、実際の結果、OS・ブラウザ・Node.js のバージョンを添えてください。
-- 認証、別の席の台帳、秘密情報に関する問題は[非公開の報告手順](SECURITY.md)を使ってください。公開の Issue や PR に詳細を書かないでください。
+- 不具合報告・改善提案は GitHub の Issue テンプレートから送信してください（再現手順、期待動作、実際の結果、Node.js / OS / ブラウザ環境を記載）。
+- 認証・権限分離・秘密情報に関する脆弱性は、公開 Issue ではなく [SECURITY.md](SECURITY.md) の非公開報告手順を使用してください。
 
-## 自分のPCで準備する
+## ローカル環境のセットアップ
 
-Node.js 24 系を用意します。外部からの参加は GitHub でこのリポジトリをフォークし、自分のフォークの URL を使って clone します。次の `YOUR_ACCOUNT` を自身のアカウント名に置き換えてください。
+Node.js 22.19+（推奨：24 LTS）を用意し、フォークしたリポジトリを clone します。
 
-```powershell
-git clone https://github.com/YOUR_ACCOUNT/clinic-booking-kit.git
-Set-Location clinic-booking-kit
-git switch -c workshop/my-clinic
+```bash
+git clone https://github.com/<YOUR_ACCOUNT>/clinic-booking-kit.git
+cd clinic-booking-kit
+git switch -c feat/my-change
 npm ci
-npm test
+npm run check
 ```
 
-## 実装と検証
+## 実装と検証のルール
 
-1. 変更する予約ルールを一つ選び、許可する例と断る例のテストを追加します。共通テストは固定の設定、配布設定の検証には実際の `clinic.json` を使います。
-2. DB の変更は `supabase/migrations` に新しい SQL を追加します。別の受講者の予約が見えず取り消せないこと、別の台帳では同じ時間を予約できること、同じ台帳での重複防止と取り消し後の再予約をテストします。
-3. 新しいファイルは文書を含めて [配布対象の一覧](scripts/package.ts)にも登録してください。追跡ファイルと一覧が異なると ZIP の生成が止まります。各ファイルの内容はコミット前に必ず確認してください。
-4. `npm run check` と `npm run test:browser` を実行します。画面を手で試す場合は `npm run demo` で起動できます。[対応環境](docs/対応環境.md)も参照してください。
+1. **テストファースト**: 予約ルールや API を変更する場合は、許可ケースと拒否ケースのテストを `tests/` に追加します。共通テストには固定のテスト設定オブジェクトを DI し、`clinic.json` を直接ミューテートしないでください。
+2. **DB マイグレーション**: 適用済みマイグレーションは編集せず、`supabase/migrations/` に新しいタイムスタンプ付き SQL を追加します。RLS・権限・重複防止・冪等性・テナント分離を `tests/sql/booking.sql` と `tests/postgres.test.ts` で検証してください。
+3. **REST と MCP の一貫性**: 予約操作を追加・変更する場合は、`src/worker.ts`・`src/mcp.ts`・`src/openapi.ts` が同じ `BookingServiceActions` 経由で一致する状態を保ってください。
+4. **提出前チェック**:
+   ```bash
+   npm run format
+   npm run check
+   npm run test:browser
+   ```
+   実画面や MCP を手で試す場合は `npm run demo` で確認できます（詳細は [docs/compatibility.md](docs/compatibility.md)）。
 
-## プルリクエストを送る
+## プルリクエスト提出前チェック
 
-1. `git status --short` と `git diff` で対象を確認し、変更したファイルだけをステージします。`git diff --cached` に認証ファイル、秘密鍵、DB の内容、個人情報、`.dev.vars` が含まれていないことを確認してコミットします。
-2. `git remote -v` で自分のフォークを確認し、`git push -u origin workshop/my-clinic` で作業ブランチを送ります。
-3. GitHub で `IFs1991/clinic-booking-kit` の `main` 宛てにプルリクエストを開き、理由、変更前後の動作、検証結果を記入します。実行できなかった検証も記載してください。PR の CI にクラウドの認証情報は不要です。
+- `git diff --cached` に `.dev.vars`、API キー、認証ファイル、実際の顧客個人情報が含まれていないことを確認してください。
+- PR 本文に変更理由、変更前後の挙動、実行した検証コマンド（未確認項目があれば明記）を記入してください。PR の CI はクラウド認証情報なしで実行されます。
