@@ -3,7 +3,7 @@
   "description": "Lightweight, AI-agent-ready OSS booking system starter | TypeScript, Cloudflare Workers, Supabase, MCP",
   "private": true,
   "type": "module",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "license": "MIT",
   "author": "Clinic Booking Kit contributors",
   "homepage": "https://github.com/IFs1991/clinic-booking-kit#readme",
