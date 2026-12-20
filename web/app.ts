@@ -1,4 +1,5 @@
 // Browser client talks exclusively to same-origin /api/* routes (zero database secrets in browser).
+import { buildCancelUrl, buildIcsEvent, buildReceiptText } from '../src/shared/ics.ts'
 import type {
   AdminBooking,
   Booking,
@@ -14,6 +15,7 @@ import {
   isBooking,
   isClinicInfo,
   isCreatedBooking,
+  isDate,
   isLedgerPage,
   isNonEmptyText,
   isRecord,
@@ -22,6 +24,11 @@ import {
 
 const ADMIN_TOKEN_KEY = 'clinic_admin_token'
 const LEDGER_PAGE_SIZE = 50
+
+// Embed mode (?embed=1) hides header/footer for seamless iframe integration on clinic homepages.
+if (new URLSearchParams(window.location.search).get('embed') === '1') {
+  document.body.classList.add('embed')
+}
 
 function $(id: 'modal'): HTMLDialogElement
 function $(
@@ -36,9 +43,15 @@ function $(
     | 'apply'
     | 'back'
     | 'copyToken'
+    | 'copyReceipt'
+    | 'downloadIcs'
+    | 'reopenReceipt'
     | 'cancelByTokenBtn'
     | 'adminLoginBtn'
     | 'adminLogoutBtn'
+    | 'prevDay'
+    | 'todayBtn'
+    | 'nextDay'
     | 'prevLedger'
     | 'nextLedger',
 ): HTMLButtonElement
@@ -51,10 +64,15 @@ function $(id: string): HTMLElement {
 
 const errorText = (err: unknown) =>
   err instanceof Error ? err.message : '通信を確認してください。'
-const dayOfWeek = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay()
-const week = (date: string) => '日月火水木金土'.charAt(dayOfWeek(date))
-const dateText = (date: string) =>
-  `${Number(date.slice(5, 7))}月${Number(date.slice(8))}日（${week(date)}）`
+const dayOfWeek = (iso: string) => new Date(`${iso}T00:00:00Z`).getUTCDay()
+const week = (iso: string) => '日月火水木金土'.charAt(dayOfWeek(iso))
+const dateText = (iso: string) =>
+  `${Number(iso.slice(5, 7))}月${Number(iso.slice(8))}日（${week(iso)}）`
+
+function shiftDate(iso: string, deltaDays: number): string {
+  const [y, m, d] = iso.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, d + deltaDays)).toISOString().slice(0, 10)
+}
 
 function formatMoney(amount: number, locale: string, currency: string): string {
   try {
@@ -177,6 +195,33 @@ async function api<T>(
   return data
 }
 
+type HashRoute =
+  { tab: 'form' } | { tab: 'cancel'; token?: string } | { tab: 'book'; date?: string }
+
+function parseHashRoute(hash: string): HashRoute {
+  const raw = hash.startsWith('#') ? hash.slice(1) : hash
+  const [name, query = ''] = raw.split('?')
+  const params = new URLSearchParams(query)
+  if (name === 'cancel') {
+    const token = params.get('token')?.trim()
+    return { tab: 'cancel', ...(token ? { token } : {}) }
+  }
+  if (name === 'admin') {
+    const targetDate = params.get('date')?.trim()
+    return { tab: 'book', ...(isDate(targetDate) ? { date: targetDate } : {}) }
+  }
+  return { tab: 'form' }
+}
+
+function replaceHashSilently(nextHash: string) {
+  if (window.location.hash === nextHash) return
+  try {
+    window.history.replaceState(null, '', nextHash)
+  } catch {
+    // Ignore history restrictions in sandboxed iframes
+  }
+}
+
 let clinic: ClinicInfo
 let service: PublishedService
 let availabilityByDate = new Map<string, DayAvailability>()
@@ -185,6 +230,7 @@ let slot: Slot | null = null
 let page = 0
 let ledgerOffset = 0
 let requestId = 0
+let lastCreatedBooking: CreatedBooking | null = null
 
 function money(amount: number) {
   return formatMoney(amount, clinic.locale, clinic.currency)
@@ -203,6 +249,18 @@ function pageStartForDate(targetDate: string | undefined): number {
   if (!targetDate) return 0
   const idx = clinic.days.findIndex((d) => d.date === targetDate)
   return idx < 0 ? 0 : Math.floor(idx / 7) * 7
+}
+
+function updateLastReceiptBanner(booking: CreatedBooking | null) {
+  lastCreatedBooking = booking
+  if (!booking) {
+    $('lastReceiptBar').hidden = true
+    $('lastReceiptText').textContent = ''
+    return
+  }
+  $('lastReceiptText').textContent =
+    `直前の予約控え: #${booking.code}（${dateText(booking.date)} ${booking.time} 〜 ${booking.end}）`
+  $('lastReceiptBar').hidden = false
 }
 
 function summary() {
@@ -305,8 +363,9 @@ async function showTimes() {
       ...times.map((t) => {
         const btn = choice(t.time, false, () => {
           slot = t
-          for (const item of $('slots').children)
+          for (const item of $('slots').children) {
             item.setAttribute('aria-pressed', String(item === btn))
+          }
           summary()
         })
         btn.disabled = !t.available
@@ -354,28 +413,34 @@ async function refreshAvailability(autoSelectFirstAvailable: boolean) {
   }
 }
 
+async function loadClinicInfo(): Promise<ClinicInfo> {
+  const info = await api('clinic', isClinicInfo)
+  clinic = info
+  $('name').textContent = clinic.name
+  $('tzLabel').textContent = clinic.timezone
+  if (clinic.seat) {
+    $('seat').textContent = clinic.seat
+    $('seat').hidden = false
+  } else {
+    $('seat').hidden = true
+  }
+  document.title = `${clinic.name} | オンライン予約`
+  const chosen = clinic.services.find((s) => s.id === service?.id) ?? clinic.services[0]
+  if (!chosen) throw new Error('施術メニューがありません。')
+  service = chosen
+  return info
+}
+
 async function showForm(reset = false) {
   note()
+  replaceHashSilently('#book')
   const id = ++requestId
   slot = null
   $('review').disabled = true
   $('formPage').hidden = true
   try {
-    const info = await api('clinic', isClinicInfo)
+    await loadClinicInfo()
     if (id !== requestId) return
-    clinic = info
-    $('name').textContent = clinic.name
-    $('tzLabel').textContent = clinic.timezone
-    if (clinic.seat) {
-      $('seat').textContent = clinic.seat
-      $('seat').hidden = false
-    } else {
-      $('seat').hidden = true
-    }
-    document.title = `${clinic.name} | オンライン予約`
-    const chosen = clinic.services.find((s) => s.id === service?.id) ?? clinic.services[0]
-    if (!chosen) throw new Error('施術メニューがありません。')
-    service = chosen
     if (reset || !clinic.days.some((d) => d.date === date && d.open)) {
       date = clinic.days.find((d) => d.open)?.date
       reset = true
@@ -391,10 +456,15 @@ async function showForm(reset = false) {
   }
 }
 
-function showCancelTab() {
+function showCancelTab(prefillToken?: string) {
   note()
   setActiveTab('cancel')
   $('cancelResult').textContent = ''
+  if (prefillToken) {
+    $('cancelTokenInput').value = prefillToken
+  }
+  // Always strip any sensitive cancelToken from the address bar fragment.
+  replaceHashSilently('#cancel')
 }
 
 $('cancelByTokenBtn').onclick = async () => {
@@ -408,6 +478,7 @@ $('cancelByTokenBtn').onclick = async () => {
   try {
     const cancelled = await api('bookings/cancel', isBooking, { body: { cancelToken: token } })
     $('cancelTokenInput').value = ''
+    if (lastCreatedBooking?.id === cancelled.id) updateLastReceiptBanner(null)
     $('cancelResult').textContent =
       `${dateText(cancelled.date)} ${cancelled.time} 〜 ${cancelled.end}（#${cancelled.code}）の予約をキャンセルしました。`
     note('予約をキャンセルしました。', true)
@@ -430,6 +501,8 @@ async function showLedger(forDate: string, message = '', offset = 0) {
   ledgerOffset = offset
   note(message, Boolean(message))
   setActiveTab('book')
+  replaceHashSilently(`#admin?date=${forDate}`)
+  $('bookDate').value = forDate
 
   if (clinic.adminAuthRequired && !getAdminToken()) {
     renderLedgerAuthGate()
@@ -439,7 +512,6 @@ async function showLedger(forDate: string, message = '', offset = 0) {
   $('adminAuthBox').hidden = true
   $('ledgerContent').hidden = false
   $('adminLogoutBtn').hidden = !clinic.adminAuthRequired
-  $('bookDate').value = forDate
   $('bookings').replaceChildren()
   $('ledgerPager').hidden = true
   $('count').textContent = '確認中…'
@@ -512,7 +584,7 @@ $('adminLoginBtn').onclick = () => {
   setAdminToken(token)
   $('adminTokenInput').value = ''
   $('adminAuthError').textContent = ''
-  void showLedger(date || clinic.today)
+  void showLedger($('bookDate').value || date || clinic.today)
 }
 
 $('adminLogoutBtn').onclick = () => {
@@ -520,19 +592,23 @@ $('adminLogoutBtn').onclick = () => {
   renderLedgerAuthGate()
 }
 
+function currentLedgerDate(): string {
+  const val = $('bookDate').value
+  return isDate(val) ? val : clinic.today
+}
+
 $('formTab').onclick = () => void showForm()
 $('cancelTab').onclick = () => showCancelTab()
 $('bookTab').onclick = () => (clinic ? void showLedger(date || clinic.today) : void showForm(true))
-$('reload').onclick = () => void showLedger($('bookDate').value || clinic.today, '', 0)
-$('bookDate').onchange = () => void showLedger($('bookDate').value || clinic.today, '', 0)
+$('reload').onclick = () => void showLedger(currentLedgerDate(), '', 0)
+$('bookDate').onchange = () => void showLedger(currentLedgerDate(), '', 0)
+$('prevDay').onclick = () => void showLedger(shiftDate(currentLedgerDate(), -1), '', 0)
+$('todayBtn').onclick = () => void showLedger(clinic.today, '', 0)
+$('nextDay').onclick = () => void showLedger(shiftDate(currentLedgerDate(), 1), '', 0)
 $('prevLedger').onclick = () =>
-  void showLedger(
-    $('bookDate').value || clinic.today,
-    '',
-    Math.max(0, ledgerOffset - LEDGER_PAGE_SIZE),
-  )
+  void showLedger(currentLedgerDate(), '', Math.max(0, ledgerOffset - LEDGER_PAGE_SIZE))
 $('nextLedger').onclick = () =>
-  void showLedger($('bookDate').value || clinic.today, '', ledgerOffset + LEDGER_PAGE_SIZE)
+  void showLedger(currentLedgerDate(), '', ledgerOffset + LEDGER_PAGE_SIZE)
 
 const modal = $('modal')
 const buttons = [$('apply'), $('back')]
@@ -568,6 +644,7 @@ function confirmAction(details: string, action: CreateBookingInput | AdminBookin
         })
         if (id !== dialogId) return
         if (b.status !== 'cancelled' || b.id !== action.id) throw new Error(UNCERTAIN)
+        if (lastCreatedBooking?.id === b.id) updateLastReceiptBanner(null)
         modal.close()
         void showLedger(b.date, `${b.time} の予約をキャンセルしました。`, ledgerOffset)
       } else {
@@ -584,6 +661,7 @@ function confirmAction(details: string, action: CreateBookingInput | AdminBookin
         ) {
           throw new Error(UNCERTAIN)
         }
+        updateLastReceiptBanner(b)
         showReceipt(b)
         void refreshAvailability(false)
       }
@@ -610,17 +688,33 @@ modal.oncancel = (e) => {
   if ($('apply').disabled) e.preventDefault()
 }
 
-function showReceipt(b: CreatedBooking) {
+function showReceipt(b: CreatedBooking, openModal = false) {
+  const formattedPrice = money(b.price)
+  const formattedDate = `${b.date.slice(0, 4)}年${dateText(b.date)}`
+  const cancelUrl = b.cancelToken
+    ? buildCancelUrl(window.location.origin, b.cancelToken)
+    : undefined
+  const receiptInput = {
+    clinicName: clinic.name,
+    timezone: clinic.timezone,
+    booking: b,
+    formattedPrice,
+    formattedDate,
+    cancelUrl,
+  }
+
+  $('error').textContent = ''
   $('modalTitle').textContent = 'ご予約が完了しました'
   $('details').textContent = [
     `予約番号　#${b.code}`,
-    `${b.serviceName}　${money(b.price)}`,
+    `${b.serviceName}　${formattedPrice}`,
     dateText(b.date),
     `${b.time} 〜 ${b.end}`,
   ].join('\n')
+  $('receiptTokenBox').hidden = false
   if (b.cancelToken) {
     $('receiptToken').textContent = b.cancelToken
-    $('receiptTokenBox').hidden = false
+    $('copyToken').hidden = false
     $('copyToken').textContent = 'コピー'
     $('copyToken').onclick = async () => {
       try {
@@ -631,9 +725,33 @@ function showReceipt(b: CreatedBooking) {
       }
     }
   } else {
-    $('receiptTokenBox').hidden = true
+    $('receiptToken').textContent = '（初回作成時のみ表示）'
+    $('copyToken').hidden = true
   }
+
+  $('copyReceipt').textContent = '控えをコピー'
+  $('copyReceipt').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(buildReceiptText(receiptInput))
+      $('copyReceipt').textContent = '控えをコピー済み'
+    } catch {
+      $('copyReceipt').textContent = 'コピーできませんでした'
+    }
+  }
+
+  $('downloadIcs').onclick = () => {
+    const ics = buildIcsEvent(receiptInput)
+    const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `booking-${b.code}.ics`
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+
   $('back').textContent = '閉じる'
+  $('back').onclick = () => modal.close()
   const canOpenLedger = !clinic.adminAuthRequired || Boolean(getAdminToken())
   $('apply').textContent = canOpenLedger ? '管理台帳で確認' : 'キャンセル画面へ'
   $('apply').classList.remove('danger')
@@ -642,11 +760,15 @@ function showReceipt(b: CreatedBooking) {
     if (canOpenLedger) {
       void showLedger(b.date)
     } else {
-      showCancelTab()
-      if (b.cancelToken) $('cancelTokenInput').value = b.cancelToken
+      showCancelTab(b.cancelToken)
     }
     window.scrollTo(0, 0)
   }
+  if (openModal && !modal.open) modal.showModal()
+}
+
+$('reopenReceipt').onclick = () => {
+  if (lastCreatedBooking) showReceipt(lastCreatedBooking, true)
 }
 
 $('review').onclick = () => {
@@ -681,4 +803,29 @@ function cancelAdminBooking(b: Booking) {
   )
 }
 
-void showForm(true)
+async function applyRoute(route: HashRoute) {
+  if (!clinic) {
+    try {
+      await loadClinicInfo()
+    } catch (e) {
+      if (hideIfWorkshopUnauthorized(e)) return
+      note(`読み込めませんでした。ページを更新してください。 ${errorText(e)}`)
+      return
+    }
+  }
+  if (route.tab === 'cancel') {
+    showCancelTab(route.token)
+    return
+  }
+  if (route.tab === 'book') {
+    void showLedger(route.date ?? clinic.today)
+    return
+  }
+  await showForm(true)
+}
+
+window.addEventListener('hashchange', () => {
+  void applyRoute(parseHashRoute(window.location.hash))
+})
+
+void applyRoute(parseHashRoute(window.location.hash))

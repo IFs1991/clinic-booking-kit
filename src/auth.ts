@@ -1,5 +1,6 @@
 import { identify, readWorkshop } from './access.ts'
 import { BookingError } from './errors.ts'
+import { logWarn } from './logger.ts'
 import type { AuthMode } from './shared/types.ts'
 import { isUuid } from './shared/validation.ts'
 
@@ -16,6 +17,7 @@ export type AuthEnv = {
   DEFAULT_WORKSPACE_ID?: string
   WORKSHOP_ACCESS?: string
   ALLOWED_ORIGINS?: string
+  ALLOWED_FRAME_ANCESTORS?: string
   AUTH_LIMIT: RateLimiterBinding
 }
 
@@ -216,6 +218,46 @@ export function parseAllowedOrigins(raw: string | undefined): Set<string> {
       .map((s) => s.trim())
       .filter(Boolean),
   )
+}
+
+const FRAME_LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]'])
+
+/**
+ * Strictly validates origins allowed to embed the public booking page in an iframe.
+ * Accepts comma- or whitespace-separated HTTPS origins (plus loopback HTTP for local testing).
+ * Rejects wildcards, paths, credentials, and CSP injection characters.
+ */
+export function parseFrameAncestors(raw: string | undefined): string[] {
+  if (!raw) return []
+  const valid: string[] = []
+  const seen = new Set<string>()
+  for (const token of raw.split(/[\s,]+/).filter(Boolean)) {
+    try {
+      const parsed = new URL(token)
+      const isAllowedProtocol =
+        parsed.protocol === 'https:' ||
+        (parsed.protocol === 'http:' && FRAME_LOOPBACK_HOSTS.has(parsed.hostname))
+      if (
+        !isAllowedProtocol ||
+        parsed.username ||
+        parsed.password ||
+        parsed.pathname !== '/' ||
+        parsed.search ||
+        parsed.hash ||
+        token.includes('*')
+      ) {
+        logWarn('config.invalid_frame_ancestor', { reason: 'rejected_origin' })
+        continue
+      }
+      if (!seen.has(parsed.origin)) {
+        seen.add(parsed.origin)
+        valid.push(parsed.origin)
+      }
+    } catch {
+      logWarn('config.invalid_frame_ancestor', { reason: 'parse_error' })
+    }
+  }
+  return valid
 }
 
 export function assertWriteOrigin(

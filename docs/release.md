@@ -35,6 +35,7 @@ npx supabase db push --remote=YOUR_PROJECT_REF --skip-vault
 | `ADMIN_API_TOKEN` | Secret | 管理台帳・`/api/admin/*`・管理 MCP ツール用の 16 文字以上のランダムトークン（例: `openssl rand -base64 32`） |
 | `DEFAULT_WORKSPACE_ID` | Var（任意） | テナント識別子 UUID（未設定時は `10000000-0000-4000-8000-000000000001`） |
 | `ALLOWED_ORIGINS` | Var（任意） | 外部サイトから予約 API を叩く場合の許可 Origin（カンマ区切り） |
+| `ALLOWED_FRAME_ANCESTORS` | Var（任意） | 既存 HP へ `iframe` 埋め込み（`/?embed=1`）を許可する HTTPS Origin（カンマまたは空白区切り。未設定時は埋め込み禁止） |
 | `WEBHOOK_URL` | Secret（任意） | 予約作成・キャンセル通知先 HTTPS URL |
 | `WEBHOOK_SECRET` | Secret（任意） | Webhook 署名用秘密鍵（`X-Clinic-Signature: sha256=<hex>` を付与） |
 

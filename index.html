@@ -23,6 +23,10 @@
 <main class="wrap">
  <noscript>予約の操作にはJavaScriptが必要です。</noscript>
  <p id="notice" role="alert" hidden></p>
+ <div id="lastReceiptBar" class="lastReceipt" hidden>
+  <span id="lastReceiptText"></span>
+  <button id="reopenReceipt" type="button">控えを再表示</button>
+ </div>
 
  <section id="formPage" hidden>
   <div class="hero">
@@ -77,7 +81,7 @@
      </dl>
      <div class="total"><span>施術料金</span><b id="price"></b></div>
      <button class="primary" id="review" disabled>予約内容を確認 <span aria-hidden="true">→</span></button>
-     <p class="hint">確定後に発行されるキャンセル用トークンは大切に保管してください。</p>
+     <p class="hint">確定後に発行される控え（カレンダー追加・キャンセルURL）は大切に保管してください。</p>
     </div>
    </aside>
   </div>
@@ -112,18 +116,23 @@
   <div id="ledgerContent" hidden>
    <div class="bar ledgerHead">
     <div class="picker">
-     <label for="bookDate">表示日</label>
+     <div class="dayNav" role="group" aria-label="日付の移動">
+      <button id="prevDay" type="button" aria-label="前日">‹ 前日</button>
+      <button id="todayBtn" type="button">今日</button>
+      <button id="nextDay" type="button" aria-label="翌日">翌日 ›</button>
+     </div>
+     <label for="bookDate" class="srOnly">表示日</label>
      <input id="bookDate" type="date" min="1000-01-01" max="9999-12-31">
-     <button id="reload">更新</button>
-     <button id="adminLogoutBtn" hidden>ログアウト</button>
+     <button id="reload" type="button">更新</button>
+     <button id="adminLogoutBtn" type="button" hidden>ログアウト</button>
     </div>
     <strong id="count" role="status"></strong>
    </div>
    <div id="bookings"></div>
    <div id="ledgerPager" class="bar ledgerPager" hidden>
-    <button id="prevLedger">前のページ</button>
+    <button id="prevLedger" type="button">前のページ</button>
     <span id="ledgerPageInfo"></span>
-    <button id="nextLedger">次のページ</button>
+    <button id="nextLedger" type="button">次のページ</button>
    </div>
   </div>
  </section>
@@ -140,16 +149,20 @@
  <h2 id="modalTitle"></h2>
  <p id="details"></p>
  <div id="receiptTokenBox" class="tokenBox" hidden>
-  <small>セルフキャンセル用トークン（一度だけ表示されます）</small>
+  <small>セルフキャンセル用トークン（この画面を閉じる前に保管してください）</small>
   <div class="tokenRow">
    <code id="receiptToken"></code>
    <button id="copyToken" type="button">コピー</button>
   </div>
+  <div id="receiptTools" class="receiptTools">
+   <button id="copyReceipt" type="button">控えをコピー</button>
+   <button id="downloadIcs" type="button">カレンダーに追加 (.ics)</button>
+  </div>
  </div>
  <p role="alert" id="error"></p>
  <div class="actions">
-  <button id="back">戻る</button>
-  <button id="apply" class="primary"></button>
+  <button id="back" type="button">戻る</button>
+  <button id="apply" type="button" class="primary"></button>
  </div>
 </dialog>
 </body>

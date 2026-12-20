@@ -300,3 +300,43 @@ test('config DI と stale quote / 過大入力 / 502 エラー時の構造化エ
   assert.ok(!errText.includes('secret'))
   assert.equal((JSON.parse(errText) as { code: string }).code, 'UPSTREAM_ERROR')
 })
+
+test('ALLOWED_FRAME_ANCESTORS: public HTML のみ有効なオリジンの iframe 埋め込みを許可する', async () => {
+  // Default: strict clickjacking protection
+  const defaultPage = await handle(new Request(`${origin}/`), publicEnv, { send: offline, now })
+  assert.equal(defaultPage.headers.get('X-Frame-Options'), 'DENY')
+  assert.match(defaultPage.headers.get('Content-Security-Policy') ?? '', /frame-ancestors 'none'/)
+
+  // Opt-in valid origins (malformed / wildcard / path entries ignored)
+  const embedEnv: WorkerBindings = {
+    ...publicEnv,
+    ALLOWED_FRAME_ANCESTORS:
+      'https://clinic.example, http://127.0.0.1:3000 https://bad.example/path * http://insecure.example',
+  }
+  const embedPage = await handle(new Request(`${origin}/?embed=1`), embedEnv, {
+    send: offline,
+    now,
+  })
+  assert.equal(embedPage.headers.get('X-Frame-Options'), null)
+  assert.match(
+    embedPage.headers.get('Content-Security-Policy') ?? '',
+    /frame-ancestors 'self' https:\/\/clinic\.example http:\/\/127\.0\.0\.1:3000;/,
+  )
+
+  // API endpoints always stay unframeable even when ALLOWED_FRAME_ANCESTORS is set
+  const apiRes = await handle(new Request(`${origin}/api/clinic`), embedEnv, {
+    send: offline,
+    now,
+  })
+  assert.equal(apiRes.headers.get('X-Frame-Options'), 'DENY')
+  assert.match(apiRes.headers.get('Content-Security-Policy') ?? '', /frame-ancestors 'none'/)
+
+  // Workshop mode always stays unframeable
+  const workshopEmbed = await handle(
+    workshopReq('/'),
+    { ...workshopEnv, ALLOWED_FRAME_ANCESTORS: 'https://clinic.example' },
+    { send: offline, now },
+  )
+  assert.equal(workshopEmbed.headers.get('X-Frame-Options'), 'DENY')
+  assert.match(workshopEmbed.headers.get('Content-Security-Policy') ?? '', /frame-ancestors 'none'/)
+})

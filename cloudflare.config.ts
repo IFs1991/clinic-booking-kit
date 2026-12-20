@@ -20,10 +20,11 @@ const config = defineConfig({
       // Optional webhook notification target & HMAC-SHA256 signing secret.
       WEBHOOK_URL: bindings.secret(),
       WEBHOOK_SECRET: bindings.secret(),
-      // Optional overrides: 'public' | 'workshop', custom tenant UUID, comma-separated allowed CORS origins.
+      // Optional overrides: 'public' | 'workshop', custom tenant UUID, CORS origins, iframe embed origins.
       AUTH_MODE: bindings.text(''),
       DEFAULT_WORKSPACE_ID: bindings.text(''),
       ALLOWED_ORIGINS: bindings.text(''),
+      ALLOWED_FRAME_ANCESTORS: bindings.text(''),
       // Rate limit namespaces are Cloudflare account-scoped numeric IDs.
       AUTH_LIMIT: bindings.rateLimit({ namespace: '61031', simple: { limit: 60, period: 60 } }),
       READ_LIMIT: bindings.rateLimit({ namespace: '61032', simple: { limit: 120, period: 60 } }),
