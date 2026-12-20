@@ -52,7 +52,7 @@
     "@types/node": "24.19.5",
     "cf": "1.2.0",
     "supabase": "3.7.0",
-    "typescript": "5.9.3",
+    "typescript": "7.0.2",
     "vite": "8.4.4"
   }
 }
