@@ -13,6 +13,8 @@ ADMIN_API_TOKEN="REPLACE_WITH_RANDOM_ADMIN_TOKEN"
 # DEFAULT_WORKSPACE_ID="10000000-0000-4000-8000-000000000001"
 # Optional: comma-separated extra browser origins allowed to call POST APIs
 # ALLOWED_ORIGINS="https://your-site.example"
+# Optional: comma- or space-separated HTTPS origins allowed to embed this form in an <iframe> (use /?embed=1)
+# ALLOWED_FRAME_ANCESTORS="https://your-clinic-site.example"
 # Optional: async booking event webhook (HTTPS) and HMAC-SHA256 signing secret
 # WEBHOOK_URL="https://hooks.example.com/clinic-booking"
 # WEBHOOK_SECRET="REPLACE_WITH_WEBHOOK_SECRET"

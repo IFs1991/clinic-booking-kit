@@ -44,16 +44,34 @@ async function run() {
   if (nameInput instanceof HTMLInputElement) nameInput.value = 'ブラウザ テスト'
   await confirmBooking()
 
-  // 2. Receipt shows updated price & one-time cancelToken even while availability refreshes
+  // 2. Receipt shows updated price, cancelToken, receipt copy & .ics download tools
   await waitFor('#details', price)
   const tokenEl = await waitFor('#receiptToken')
-  if ((tokenEl.textContent ?? '').trim().length < 32) {
-    throw new Error('キャンセル用トークンが表示されません')
-  }
+  const token = (tokenEl.textContent ?? '').trim()
+  if (token.length < 32) throw new Error('キャンセル用トークンが表示されません')
+  await waitFor('#copyReceipt', '控えをコピー')
+  await waitFor('#downloadIcs', '.ics')
   const backBtn = await waitFor('#modal #back:enabled')
   backBtn.click()
 
-  // 3. Open Admin Ledger tab -> authenticate with Bearer token -> verify booking & cancel
+  // 3. Closing receipt modal keeps in-memory banner to reopen receipt anytime
+  const reopenBtn = await waitFor('#reopenReceipt', '控えを再表示')
+  reopenBtn.click()
+  await waitFor('#modal[open] #receiptToken', token)
+  const closeAgain = await waitFor('#modal #back:enabled')
+  closeAgain.click()
+
+  // 4. Deep-link #cancel?token=... opens cancel tab, pre-fills token, and strips token from URL hash
+  window.location.hash = `#cancel?token=${encodeURIComponent(token)}`
+  const cancelInput = await waitFor('#cancelTokenInput')
+  if (!(cancelInput instanceof HTMLInputElement) || cancelInput.value !== token) {
+    throw new Error('キャンセル用トークンがディープリンクから反映されませんでした')
+  }
+  if (window.location.hash !== '#cancel') {
+    throw new Error(`ハッシュからトークンが除去されていません: ${window.location.hash}`)
+  }
+
+  // 5. Open Admin Ledger tab -> authenticate -> test day navigation & cancel booking
   const bookTab = await waitFor('#bookTab')
   bookTab.click()
   const tokenInput = await waitFor('#adminTokenInput')
@@ -62,6 +80,17 @@ async function run() {
   loginBtn.click()
 
   await waitFor('#bookings .booked', 'ブラウザ テスト')
+  const bookDateEl = document.getElementById('bookDate')
+  if (!(bookDateEl instanceof HTMLInputElement)) throw new Error('bookDate が見つかりません')
+  const bookedDate = bookDateEl.value
+  const nextDayBtn = await waitFor('#nextDay')
+  nextDayBtn.click()
+  await waitFor('#bookings .empty')
+  const prevDayBtn = await waitFor('#prevDay')
+  prevDayBtn.click()
+  await waitFor('#bookings .booked', 'ブラウザ テスト')
+  if (bookDateEl.value !== bookedDate) throw new Error('前後日移動後の日付が一致しません')
+
   const cancelBtn = await waitFor('#bookings .booked button')
   cancelBtn.click()
   const confirmCancel = await waitFor('#modal[open] #apply:enabled', 'キャンセルを確定')

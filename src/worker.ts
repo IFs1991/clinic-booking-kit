@@ -8,6 +8,7 @@ import {
   generateCancelToken,
   hashToken,
   parseAllowedOrigins,
+  parseFrameAncestors,
   type RateLimiterBinding,
   requireAdmin,
   resolveAuthMode,
@@ -47,17 +48,24 @@ const MAX_BODY_BYTES = 4096
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
 const DEFAULT_COMPILED_CLINIC = compileClinic(defaultConfig)
 
-function securityHeaders(isHttps: boolean, cacheControl = 'private, no-store') {
+function securityHeaders(
+  isHttps: boolean,
+  cacheControl = 'private, no-store',
+  frameAncestors: readonly string[] = [],
+) {
+  const allowFraming = frameAncestors.length > 0
+  const frameDirective = allowFraming
+    ? `frame-ancestors 'self' ${frameAncestors.join(' ')}`
+    : "frame-ancestors 'none'"
   return {
     'Cache-Control': cacheControl,
     ...(isHttps ? { 'Strict-Transport-Security': 'max-age=31536000' } : {}),
-    'X-Frame-Options': 'DENY',
+    ...(allowFraming ? {} : { 'X-Frame-Options': 'DENY' }),
     'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
     'Cross-Origin-Resource-Policy': 'same-origin',
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
-    'Content-Security-Policy':
-      "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'",
+    'Content-Security-Policy': `default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; ${frameDirective}; object-src 'none'; base-uri 'none'; form-action 'none'`,
   }
 }
 
@@ -263,11 +271,15 @@ export async function handle(
       const isImmutableAsset =
         auth.mode === 'public' &&
         (path.startsWith('/assets/') || path.endsWith('.svg') || path.endsWith('.css'))
+      const frameAncestors =
+        auth.mode === 'public' ? parseFrameAncestors(env.ALLOWED_FRAME_ANCESTORS) : []
       const assetHeaders = securityHeaders(
         isHttps,
         isImmutableAsset ? 'public, max-age=3600' : 'private, no-store',
+        frameAncestors,
       )
       const response = new Response(asset.body, asset)
+      if (frameAncestors.length > 0) response.headers.delete('X-Frame-Options')
       for (const [k, v] of Object.entries(assetHeaders)) response.headers.set(k, v)
       return response
     }

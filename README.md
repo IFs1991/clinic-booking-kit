@@ -63,6 +63,17 @@ npm run demo
 | `stepMinutes` | 開始時刻の間隔（分） | `30` |
 | `services` | `id`, `name`, `minutes`, `bufferMinutes`, `price` | 3メニュー |
 
+## 既存サイトへの埋め込み・テーマ・ディープリンク
+
+- **`iframe` 埋め込み**: `ALLOWED_FRAME_ANCESTORS="https://your-clinic-site.example"` を設定すると、指定オリジンからの埋め込みのみ CSP `frame-ancestors` で許可されます（未設定時は既定で `DENY` / `'none'`）。`?embed=1` を付けるとヘッダー・フッターを隠したフォーム専用表示になります。
+  ```html
+  <iframe src="https://booking.example/?embed=1" width="100%" height="780" style="border:0"></iframe>
+  ```
+- **ブランド色・フォントの変更**: [public/style.css](public/style.css) 冒頭の `:root` テーマ変数（`--brand`, `--brand-hover`, `--brand-soft`, `--paper`, `--ink`, `--font-serif` 等）を書き換えるだけで全体の配色を切り替えられます。
+- **URL ハッシュによるディープリンク**:
+  - `/#cancel?token=<cancelToken>`: セルフキャンセル画面を開きトークンを自動入力（直後にアドレスバーからトークンを除去）
+  - `/#admin` / `/#admin?date=YYYY-MM-DD`: 管理台帳の指定日を直接表示
+
 ## 実 DB（Supabase / ローカル Supabase）とつなぐ
 
 1. Supabase プロジェクト（または `npx supabase start` のローカル環境）にマイグレーションを適用します（手順は [docs/release.md](docs/release.md)）。

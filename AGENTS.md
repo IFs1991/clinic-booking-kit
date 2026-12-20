@@ -9,7 +9,7 @@ Read this file before modifying code or migrations.
 | Path | Responsibility |
 | --- | --- |
 | `clinic.json` / `clinic.schema.json` | Clinic hours, timezone, currency, booking window, lead time, holidays (`closedDates`), per-weekday overrides (`weekdayHours`), and bookable services (`minutes`, `bufferMinutes`, `price`). |
-| `src/shared/types.ts` & `src/shared/validation.ts` | Single source of truth for domain types and runtime validators shared by Worker and Browser. |
+| `src/shared/types.ts`, `validation.ts`, `ics.ts` | Single source of truth for domain types, runtime validators, receipt text, and RFC 5545 `.ics` export shared by Worker and Browser. |
 | `src/errors.ts` & `src/logger.ts` | `BookingError` with machine-readable `ErrorCode` enum, plus PII/secret-free structured JSON logging. |
 | `src/booking.ts` | Pure scheduling rules: timezone-aware calendar, slot calculation, availability summary, and server-side `quote` verification. |
 | `src/auth.ts` & `src/access.ts` | Pluggable auth (`public` mode with Bearer admin token + cryptographic `cancelToken`, or opt-in `workshop` multi-seat Basic Auth). |
