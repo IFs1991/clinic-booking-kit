@@ -44,6 +44,11 @@ async function run() {
   if (nameInput instanceof HTMLInputElement) nameInput.value = 'ブラウザ テスト'
   await confirmBooking()
 
+  // The booking was saved but its response was lost: retrying must recover the same booking
+  await waitFor('#error', '予約できたか確認できませんでした')
+  const retry = await waitFor('#modal[open] #apply:enabled', 'もう一度確認する')
+  retry.click()
+
   // 2. Receipt shows updated price, cancelToken, receipt copy & .ics download tools
   await waitFor('#details', price)
   const tokenEl = await waitFor('#receiptToken')

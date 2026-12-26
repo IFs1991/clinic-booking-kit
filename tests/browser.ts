@@ -24,7 +24,7 @@ function resolveBrowserPath(): string {
   return 'google-chrome'
 }
 
-test('実画面での料金変更、再確認、トークン表示、管理台帳ログインと取消', async (t) => {
+test('実画面での料金変更、応答が途切れた後の再送、トークン表示、管理台帳ログインと取消', async (t) => {
   // Inject a cloned config object instead of mutating imported clinic.json.
   let liveConfig = structuredClone(baseConfig)
   const demo = await createDemo({
@@ -41,6 +41,8 @@ test('実画面での料金変更、再確認、トークン表示、管理台�
   t.after(() => finish())
 
   const statuses: number[] = []
+  // 予約は保存されたのに、応答だけが届かない状況を再現する回数。
+  let responsesToLose = 1
   const server = await listen(async (req) => {
     const path = new URL(req.url).pathname
     if (path === '/') {
@@ -64,6 +66,10 @@ test('実画面での料金変更、再確認、トークン表示、管理台�
     }
     const response = await demo.fetch(req)
     if (req.method === 'POST') statuses.push(response.status)
+    if (path === '/api/bookings' && response.ok && responsesToLose > 0) {
+      responsesToLose--
+      throw new Error('response lost')
+    }
     return response
   })
   t.after(() => server.close())
@@ -79,6 +85,6 @@ test('実画面での料金変更、再確認、トークン表示、管理台�
     ],
     { timeout: 45_000, windowsHide: true },
   )
-  assert.deepEqual(statuses, [409, 201, 200])
+  assert.deepEqual(statuses, [409, 201, 200, 200])
   assert.equal(stdout.match(/<title>(.*?)<\/title>/)?.[1], 'PASS')
 })
