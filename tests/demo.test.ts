@@ -154,3 +154,11 @@ test('作成時の応答が届かなくても、同じ UUID キーの再送で�
   assert.equal(cancelled.status, 200)
   assert.equal(cancelled.data.id, lost.data.id)
 })
+
+test('推測できるキーの再送では、他人が予約を取り消せないようトークンを返さない', async (t) => {
+  const { body, post } = await bookingClient(t)
+  assert.ok((await post('bookings', body, 'agent-req-001')).data.cancelToken)
+  const replay = await post('bookings', body, 'agent-req-001')
+  assert.equal(replay.status, 200)
+  assert.equal(replay.data.cancelToken, undefined)
+})
