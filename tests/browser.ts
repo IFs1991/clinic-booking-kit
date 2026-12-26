@@ -43,6 +43,7 @@ test('実画面での料金変更、応答が途切れた後の再送、トー�
   const statuses: number[] = []
   // 予約は保存されたのに、応答だけが届かない状況を再現する回数。
   let responsesToLose = 2
+  let rateLimitNext = false
   const server = await listen(async (req) => {
     const path = new URL(req.url).pathname
     if (path === '/') {
@@ -64,10 +65,19 @@ test('実画面での料金変更、応答が途切れた後の再送、トー�
       next.services[0].price = next.services[0].price === 100 ? 101 : 100
       liveConfig = next
     }
+    if (path === '/api/bookings' && rateLimitNext) {
+      rateLimitNext = false
+      statuses.push(429)
+      return Response.json(
+        { error: '操作が集中しています。', code: 'RATE_LIMITED' },
+        { status: 429 },
+      )
+    }
     const response = await demo.fetch(req)
     if (req.method === 'POST') statuses.push(response.status)
     if (path === '/api/bookings' && response.ok && responsesToLose > 0) {
       responsesToLose--
+      rateLimitNext = responsesToLose === 0
       throw new Error('response lost')
     }
     return response
@@ -85,6 +95,6 @@ test('実画面での料金変更、応答が途切れた後の再送、トー�
     ],
     { timeout: 45_000, windowsHide: true },
   )
-  assert.deepEqual(statuses, [409, 201, 200, 200, 200])
+  assert.deepEqual(statuses, [409, 201, 200, 429, 200, 200])
   assert.equal(stdout.match(/<title>(.*?)<\/title>/)?.[1], 'PASS')
 })

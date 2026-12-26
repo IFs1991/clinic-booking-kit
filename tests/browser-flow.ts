@@ -59,6 +59,11 @@ async function run() {
   const applyAgain = await waitFor('#modal[open] #apply:enabled', '予約を確定')
   applyAgain.click()
 
+  // A rate-limited retry says nothing about the first request, so it must stay retryable
+  await waitFor('#error', '操作が集中しています')
+  const retryLimited = await waitFor('#modal[open] #apply:enabled', 'もう一度確認する')
+  retryLimited.click()
+
   // 2. Receipt shows updated price, cancelToken, receipt copy & .ics download tools
   await waitFor('#details', price)
   const tokenEl = await waitFor('#receiptToken')
