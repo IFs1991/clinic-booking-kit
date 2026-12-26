@@ -19,7 +19,7 @@ Browser / AI Agent (REST or MCP)
 
 | モード | 有効化条件 | 公開予約フォーム・空き枠 | 予約キャンセル | 管理台帳・管理操作 |
 | --- | --- | --- | --- | --- |
-| `public`（既定・スターター） | `ADMIN_API_TOKEN` を設定（または `AUTH_MODE=public`） | 認証不要（IP 単位レート制限） | 作成時に返る一度限りの `cancelToken`（SHA-256 ハッシュ照合） | `Authorization: Bearer <ADMIN_API_TOKEN>`（定数時間検証） |
+| `public`（既定・スターター） | `ADMIN_API_TOKEN` を設定（または `AUTH_MODE=public`） | 認証不要（IP 単位レート制限） | 作成時に返る一度限りの `cancelToken`（SHA-256 ハッシュ照合） | `Authorization: Bearer <ADMIN_API_TOKEN>`（定数時間検証。成否にかかわらず照合前に IP 単位で `AUTH_LIMIT` を消費） |
 | `workshop`（講座用オプション） | `WORKSHOP_ACCESS` を設定し `ADMIN_API_TOKEN` 未設定（または `AUTH_MODE=workshop`） | 席ごとの Basic 認証（期限・無効化あり） | ログイン中の席で操作可 | 同一席の独立ワークスペースを操作可 |
 
 - **AI エージェント対応の CSRF 設計**:

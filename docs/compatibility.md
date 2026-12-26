@@ -16,7 +16,7 @@
 
 - **Node.js**: `>= 22.19.0`（推奨：Node.js 24 LTS、`.nvmrc` に記載）と npm。
 - **CI 検証範囲**:
-  - Windows / macOS / Ubuntu で `npm run lint`（Biome）、`npm run typecheck`、`npm test`（PGlite 結合テスト含む）。
+  - Windows / macOS / Ubuntu で `npm run lint`（Biome）、`npm run typecheck`、`npm test`（PGlite 結合テスト、workerd 上での外部通信テストを含む）。
   - Ubuntu 上の独立した PostgreSQL 17 コンテナで全マイグレーション、RLS/権限テスト（`tests/sql/booking.sql`）、2 セッション同時予約テスト（`tests/sql/concurrency.sh`）。
   - 配布 ZIP の整合性検証、クリーン展開後の `npm run check`、`npm run test:browser`（Headless Chrome）。
 - **ブラウザ E2E テスト**: 標準パスに Chrome / Edge がない環境では環境変数 `CHROME_PATH` で実行ファイルを指定して `npm run test:browser` を実行してください。

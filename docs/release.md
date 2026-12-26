@@ -22,7 +22,7 @@ npx supabase db push --remote=YOUR_PROJECT_REF --skip-vault
 
 - [cloudflare.config.ts](../cloudflare.config.ts) の `worker.name` を自分のアカウント内で一意な名前に設定します。
 - **リージョナル DB 近接配置（Placement）**: Supabase のリージョンに合わせて [cloudflare.config.ts](../cloudflare.config.ts) に `placement` を設定すると往復遅延を抑えられます（例: 東京リージョンの Supabase なら `placement: { mode: 'targeted', region: 'aws:ap-northeast-1' }`、複数バックエンドや未定の場合は `placement: { mode: 'smart' }`）。
-- **Rate Limiting Namespace**: `cloudflare.config.ts` の `AUTH_LIMIT` / `READ_LIMIT` / `WRITE_LIMIT` の `namespace`（`61031`〜`61033`）は Cloudflare アカウント単位の数値 ID です。同一アカウント内の別 Worker と競合する場合は別番号へ変更してください。
+- **Rate Limiting Namespace**: `cloudflare.config.ts` の `AUTH_LIMIT` / `READ_LIMIT` / `WRITE_LIMIT` の `namespace`（`61031`〜`61033`）は Cloudflare アカウント単位の数値 ID です。同一アカウント内の別 Worker と競合する場合は別番号へ変更してください。`AUTH_LIMIT`（既定は IP ごとに毎分60回）は正しい管理者トークンのリクエストも数えるため、管理 API を高頻度で呼ぶ場合は上限を調整してください。
 
 ## 2. 環境変数・シークレット設定
 
