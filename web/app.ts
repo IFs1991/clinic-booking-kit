@@ -623,11 +623,22 @@ const modal = $('modal')
 const buttons = [$('apply'), $('back')]
 let dialogId = 0
 
+// Keep each request's key until its outcome is known, so confirming the same details again
+// is a retry instead of a second booking that conflicts with the first.
+const pendingKeys = new Map<string, string>()
+
+function retryKeyFor(requestBody: string): string {
+  const key = pendingKeys.get(requestBody) ?? crypto.randomUUID()
+  pendingKeys.set(requestBody, key)
+  return key
+}
+
 function confirmAction(details: string, action: CreateBookingInput | AdminBooking) {
   const id = ++dialogId
   ++requestId
   const isCancel = 'id' in action
-  const idempotencyKey = isCancel ? undefined : crypto.randomUUID()
+  const requestBody = JSON.stringify(action)
+  const idempotencyKey = isCancel ? undefined : retryKeyFor(requestBody)
   buttons.forEach((b) => {
     b.disabled = false
   })
@@ -671,6 +682,8 @@ function confirmAction(details: string, action: CreateBookingInput | AdminBookin
         ) {
           throw new Error(UNCERTAIN)
         }
+        pendingKeys.delete(requestBody)
+        note()
         updateLastReceiptBanner(b)
         showReceipt(b)
         void refreshAvailability(false)
@@ -680,8 +693,12 @@ function confirmAction(details: string, action: CreateBookingInput | AdminBookin
       if (!isCancel && e instanceof UncertainError) {
         $('error').textContent = BOOKING_UNCERTAIN
         $('apply').textContent = 'もう一度確認する'
+        note(
+          '予約できたか確認できていません。同じ内容でもう一度「予約内容を確認」へ進むと、二重に予約せずに結果を確認できます。',
+        )
         return
       }
+      pendingKeys.delete(requestBody)
       $('error').textContent = errorText(e)
       $('apply').onclick = () => modal.close()
       $('apply').textContent = '閉じる'
