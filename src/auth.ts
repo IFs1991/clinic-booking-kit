@@ -73,6 +73,31 @@ export async function generateCancelToken(): Promise<{ token: string; hash: stri
   return { token, hash }
 }
 
+/**
+ * Derive the cancel token from the retry key so a replay can return the same token
+ * even though the database stores only its hash.
+ */
+export async function deriveCancelToken(
+  secret: string,
+  workspace: string,
+  idempotencyKey: string,
+): Promise<{ token: string; hash: string }> {
+  const key = await crypto.subtle.importKey(
+    'raw',
+    encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  )
+  const mac = await crypto.subtle.sign(
+    'HMAC',
+    key,
+    encode(`clinic/cancel-token/v1/${workspace}/${idempotencyKey}`),
+  )
+  const token = toBase64Url(new Uint8Array(mac))
+  return { token, hash: await hashToken(token) }
+}
+
 export function resolveAuthMode(
   env: Pick<AuthEnv, 'AUTH_MODE' | 'ADMIN_API_TOKEN' | 'WORKSHOP_ACCESS'>,
 ): AuthMode | null {
