@@ -104,7 +104,7 @@ const PUBLIC_TOOLS: ToolDefinition[] = [
   {
     name: 'create_booking',
     description:
-      'Book an available slot. Always pass the quote from get_clinic_info and an idempotencyKey so retries are safe. Returns booking details and a one-time cancelToken.',
+      'Book an available slot. Always pass the quote from get_clinic_info and a random UUID idempotencyKey so retries are safe. Returns booking details and a cancelToken; retrying with the same UUID returns the same cancelToken.',
     annotations: {
       readOnlyHint: false,
       destructiveHint: false,
@@ -128,14 +128,15 @@ const PUBLIC_TOOLS: ToolDefinition[] = [
         notes: { type: 'string', description: 'Optional booking notes (max 500 chars).' },
         idempotencyKey: {
           type: 'string',
-          description: 'Optional unique retry key ([a-zA-Z0-9_.:-], max 128 chars).',
+          description:
+            'Optional unique retry key ([a-zA-Z0-9_.:-], max 128 chars). Use a random UUID and keep it private: only UUID keys return the cancelToken again on retry.',
         },
       },
     },
   },
   {
     name: 'cancel_booking',
-    description: 'Cancel a future booking using its one-time cancelToken.',
+    description: 'Cancel a future booking using its cancelToken.',
     annotations: {
       readOnlyHint: false,
       destructiveHint: true,

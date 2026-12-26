@@ -121,7 +121,7 @@ export function buildOpenApiSpec(origin: string, clinicName: string, timezone: s
                 cancelToken: {
                   type: 'string',
                   description:
-                    'One-time cryptographic token returned only on initial creation. Store securely to allow self-service cancellation via POST /api/bookings/cancel.',
+                    'Cryptographic token returned on creation, and again when the same request is retried with the same UUID Idempotency-Key. Store securely to allow self-service cancellation via POST /api/bookings/cancel.',
                 },
               },
             },
@@ -244,7 +244,8 @@ export function buildOpenApiSpec(origin: string, clinicName: string, timezone: s
               in: 'header',
               required: false,
               schema: { type: 'string', pattern: '^[a-zA-Z0-9_.:-]{1,128}$' },
-              description: 'Recommended for AI agents and retries to prevent duplicate bookings.',
+              description:
+                'Recommended for AI agents and retries to prevent duplicate bookings. Use a random UUID and keep it private: only UUID keys return the cancelToken again on retry.',
             },
           ],
           requestBody: {
@@ -257,7 +258,7 @@ export function buildOpenApiSpec(origin: string, clinicName: string, timezone: s
           },
           responses: {
             '201': {
-              description: 'Booking created (returns one-time cancelToken)',
+              description: 'Booking created (returns cancelToken)',
               content: {
                 'application/json': {
                   schema: { $ref: '#/components/schemas/CreatedBooking' },
@@ -265,10 +266,11 @@ export function buildOpenApiSpec(origin: string, clinicName: string, timezone: s
               },
             },
             '200': {
-              description: 'Idempotent replay of an existing booking (Idempotent-Replayed: true)',
+              description:
+                'Idempotent replay of an existing booking (Idempotent-Replayed: true). Includes the same cancelToken when the key is a UUID.',
               content: {
                 'application/json': {
-                  schema: { $ref: '#/components/schemas/Booking' },
+                  schema: { $ref: '#/components/schemas/CreatedBooking' },
                 },
               },
             },
@@ -420,8 +422,8 @@ export function buildLlmsTxt(
     `1. Call \`GET ${origin}/api/clinic\` (or MCP tool \`get_clinic_info\`) to fetch services and each service's \`quote\` snapshot.`,
     `2. Call \`GET ${origin}/api/availability?serviceId=<id>\` (or MCP tool \`get_availability\`) to find open dates with available slots in a single request.`,
     `3. Call \`GET ${origin}/api/slots?date=YYYY-MM-DD&serviceId=<id>\` (or MCP tool \`get_slots\`) to inspect exact start/end times.`,
-    `4. Call \`POST ${origin}/api/bookings\` (or MCP tool \`create_booking\`) with \`date\`, \`time\`, \`serviceId\`, \`quote\`, optional \`customerName\`/\`customerContact\`/\`notes\`, and a unique \`Idempotency-Key\` header (or \`idempotencyKey\` tool argument) so retries are safe.`,
-    '5. Persist the returned one-time `cancelToken` and `code` securely so the user can cancel later via `POST /api/bookings/cancel` (or MCP tool `cancel_booking`).',
+    `4. Call \`POST ${origin}/api/bookings\` (or MCP tool \`create_booking\`) with \`date\`, \`time\`, \`serviceId\`, \`quote\`, optional \`customerName\`/\`customerContact\`/\`notes\`, and a new random UUID as the \`Idempotency-Key\` header (or \`idempotencyKey\` tool argument) so retries are safe. If the response is lost, resend the same request with the same key to get the same booking and \`cancelToken\`.`,
+    '5. Persist the returned `cancelToken` and `code` securely so the user can cancel later via `POST /api/bookings/cancel` (or MCP tool `cancel_booking`).',
     '',
     '## Error Handling (Machine-Readable `code`)',
     '- `QUOTE_STALE` (409): Service price/duration/name changed. Re-fetch `/api/clinic`, confirm updated terms with the user, then retry.',
