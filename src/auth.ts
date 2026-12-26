@@ -179,15 +179,17 @@ export async function authenticate(
   const authHeader = req.headers.get('Authorization')
   let isAdmin = false
   if (authHeader) {
+    // Count every attempt before verifying: this token is chosen by the operator, and checking
+    // the limit only on failure would still let a correct guess through once it is exhausted.
+    if (!(await env.AUTH_LIMIT.limit({ key: `clinic-auth:${clientIp}` })).success) {
+      throw new BookingError(
+        429,
+        '操作が集中しています。1分後に再度お試しください。',
+        'RATE_LIMITED',
+      )
+    }
     const bearer = parseBearerToken(authHeader)
     if (!bearer || !(await verifySecret(bearer, adminToken))) {
-      if (!(await env.AUTH_LIMIT.limit({ key: `clinic-auth:${clientIp}` })).success) {
-        throw new BookingError(
-          429,
-          '操作が集中しています。1分後に再度お試しください。',
-          'RATE_LIMITED',
-        )
-      }
       throw new BookingError(401, '管理者トークンが正しくありません。', 'UNAUTHORIZED')
     }
     isAdmin = true
