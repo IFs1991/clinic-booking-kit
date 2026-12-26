@@ -394,11 +394,16 @@ export function scheduleFromCompiled(clinic: CompiledClinic, now: () => Date = (
     return computeSlotsForDay(date, service, busy, acceptsFrom(instant))
   }
 
-  function slots(date: string, serviceId: string, busy: readonly (Booking | BusySlot)[]): Slot[] {
+  function requireService(serviceId: string): PublishedService {
     const service = clinic.services.find((s) => s.id === serviceId)
     if (!service) {
       throw new BookingError(400, 'メニューを選んでください。', 'VALIDATION_ERROR')
     }
+    return service
+  }
+
+  function slots(date: string, serviceId: string, busy: readonly (Booking | BusySlot)[]): Slot[] {
+    const service = requireService(serviceId)
     return schedule(date, service, busy)
   }
 
@@ -406,10 +411,7 @@ export function scheduleFromCompiled(clinic: CompiledClinic, now: () => Date = (
     serviceId: string,
     busy: readonly (Booking | BusySlot)[],
   ): DayAvailability[] {
-    const service = clinic.services.find((s) => s.id === serviceId)
-    if (!service) {
-      throw new BookingError(400, 'メニューを選んでください。', 'VALIDATION_ERROR')
-    }
+    const service = requireService(serviceId)
     const instant = now()
     const days = calendar(instant)
     const accepts = acceptsFrom(instant)
@@ -467,6 +469,7 @@ export function scheduleFromCompiled(clinic: CompiledClinic, now: () => Date = (
     currentZonedNow,
     hoursFor,
     info,
+    requireService,
     slots,
     availability,
     prepare,
