@@ -103,6 +103,12 @@ function resolveWorkspaceId(raw: string | undefined): string {
   return trimmed.toLowerCase()
 }
 
+async function enforceAuthLimit(env: AuthEnv, clientIp: string): Promise<void> {
+  if (!(await env.AUTH_LIMIT.limit({ key: `clinic-auth:${clientIp}` })).success) {
+    throw new BookingError(429, '操作が集中しています。1分後に再度お試しください。', 'RATE_LIMITED')
+  }
+}
+
 export async function authenticate(
   req: Request,
   env: AuthEnv,
@@ -130,15 +136,9 @@ export async function authenticate(
     const authHeader = req.headers.get('Authorization')
     const seat = await identify(authHeader, workshop)
     if (!seat) {
-      if (authHeader) {
-        if (!(await env.AUTH_LIMIT.limit({ key: `clinic-auth:${clientIp}` })).success) {
-          throw new BookingError(
-            429,
-            '操作が集中しています。1分後に再度お試しください。',
-            'RATE_LIMITED',
-          )
-        }
-      }
+      // Only failures count here: seat passwords are generated 256-bit values, and a whole
+      // classroom shares one IP, so counting valid requests would lock students out.
+      if (authHeader) await enforceAuthLimit(env, clientIp)
       return {
         ok: false,
         response: Response.json(
@@ -181,13 +181,7 @@ export async function authenticate(
   if (authHeader) {
     // Count every attempt before verifying: this token is chosen by the operator, and checking
     // the limit only on failure would still let a correct guess through once it is exhausted.
-    if (!(await env.AUTH_LIMIT.limit({ key: `clinic-auth:${clientIp}` })).success) {
-      throw new BookingError(
-        429,
-        '操作が集中しています。1分後に再度お試しください。',
-        'RATE_LIMITED',
-      )
-    }
+    await enforceAuthLimit(env, clientIp)
     const bearer = parseBearerToken(authHeader)
     if (!bearer || !(await verifySecret(bearer, adminToken))) {
       throw new BookingError(401, '管理者トークンが正しくありません。', 'UNAUTHORIZED')
