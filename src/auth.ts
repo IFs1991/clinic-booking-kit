@@ -75,13 +75,15 @@ export async function generateCancelToken(): Promise<{ token: string; hash: stri
 
 /**
  * Derive the cancel token from the retry key so a replay can return the same token
- * even though the database stores only its hash.
+ * even though the database stores only its hash. The stored key is derived from the same
+ * secret: the database never holds the raw key, and a replay can only match a booking
+ * whose token this secret still reproduces.
  */
-export async function deriveCancelToken(
+export async function deriveRetryCredentials(
   secret: string,
   workspace: string,
   idempotencyKey: string,
-): Promise<{ token: string; hash: string }> {
+): Promise<{ token: string; hash: string; storedKey: string }> {
   const key = await crypto.subtle.importKey(
     'raw',
     encode(secret),
@@ -89,13 +91,14 @@ export async function deriveCancelToken(
     false,
     ['sign'],
   )
-  const mac = await crypto.subtle.sign(
-    'HMAC',
-    key,
-    encode(`clinic/cancel-token/v1/${workspace}/${idempotencyKey}`),
-  )
-  const token = toBase64Url(new Uint8Array(mac))
-  return { token, hash: await hashToken(token) }
+  const derive = (purpose: string) =>
+    crypto.subtle.sign('HMAC', key, encode(`clinic/${purpose}/v1/${workspace}/${idempotencyKey}`))
+  const token = toBase64Url(new Uint8Array(await derive('cancel-token')))
+  return {
+    token,
+    hash: await hashToken(token),
+    storedKey: `v1:${toHex(await derive('idempotency-key'))}`,
+  }
 }
 
 export function resolveAuthMode(
