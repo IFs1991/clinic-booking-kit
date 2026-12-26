@@ -69,7 +69,8 @@ export async function dispatchWebhook(
   try {
     const res = await send(url, {
       method: 'POST',
-      redirect: 'error',
+      // workerd rejects 'error'; 'manual' does not follow, and a 3xx is logged as delivery_failed.
+      redirect: 'manual',
       signal: AbortSignal.timeout(5000),
       headers,
       body,
