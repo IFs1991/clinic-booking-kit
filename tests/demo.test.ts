@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { type TestContext, test } from 'node:test'
 import config from '../clinic.json' with { type: 'json' }
 import { createDemo, listen } from '../scripts/demo.ts'
 import { scheduleFor } from '../src/booking.ts'
@@ -112,4 +112,53 @@ test('ローカル体験版で予約・冪等リトライ・セルフキャン�
     ).status,
     200,
   )
+})
+
+async function bookingClient(t: TestContext) {
+  const demo = await createDemo()
+  t.after(() => demo.close())
+  const schedule = scheduleFor(config)
+  const { days, services } = schedule.info()
+  const day = days.slice(1).find((d) => d.open)
+  const [service] = services
+  assert.ok(day && service)
+  const [slot] = schedule.slots(day.date, service.id, [])
+  assert.ok(slot)
+  const body = { date: day.date, time: slot.time, serviceId: service.id, quote: service.quote }
+  const post = async (path: string, data: object, key?: string) => {
+    const res = await demo.fetch(
+      new Request(`http://localhost/api/${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(key ? { 'Idempotency-Key': key } : {}) },
+        body: JSON.stringify(data),
+      }),
+    )
+    return { status: res.status, data: (await res.json()) as { id: string; cancelToken?: string } }
+  }
+  return { body, post }
+}
+
+test('作成時の応答が届かなくても、同じ UUID キーの再送で受け取ったトークンでキャンセルできる', async (t) => {
+  const { body, post } = await bookingClient(t)
+  const key = crypto.randomUUID()
+  const lost = await post('bookings', body, key)
+  assert.equal(lost.status, 201)
+
+  const retried = await post('bookings', body, key)
+  assert.equal(retried.status, 200)
+  assert.equal(retried.data.id, lost.data.id)
+  assert.ok(retried.data.cancelToken)
+  // 先に届いた控えも無効にならないよう、毎回同じトークンを返す。
+  assert.equal(retried.data.cancelToken, lost.data.cancelToken)
+  const cancelled = await post('bookings/cancel', { cancelToken: retried.data.cancelToken })
+  assert.equal(cancelled.status, 200)
+  assert.equal(cancelled.data.id, lost.data.id)
+})
+
+test('推測できるキーの再送では、他人が予約を取り消せないようトークンを返さない', async (t) => {
+  const { body, post } = await bookingClient(t)
+  assert.ok((await post('bookings', body, 'agent-req-001')).data.cancelToken)
+  const replay = await post('bookings', body, 'agent-req-001')
+  assert.equal(replay.status, 200)
+  assert.equal(replay.data.cancelToken, undefined)
 })

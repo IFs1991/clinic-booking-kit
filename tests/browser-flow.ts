@@ -44,6 +44,26 @@ async function run() {
   if (nameInput instanceof HTMLInputElement) nameInput.value = 'ブラウザ テスト'
   await confirmBooking()
 
+  // The booking was saved but its response was lost: retrying must recover the same booking
+  await waitFor('#error', '予約できたか確認できませんでした')
+  const retry = await waitFor('#modal[open] #apply:enabled', 'もう一度確認する')
+  retry.click()
+
+  // Lost again: closing the dialog keeps the selection, and confirming again is still a retry
+  await waitFor('#error', '予約できたか確認できませんでした')
+  const leave = await waitFor('#modal[open] #back:enabled')
+  leave.click()
+  await waitFor('#notice', '予約できたか確認できていません')
+  const reviewAgain = await waitFor('#review:enabled')
+  reviewAgain.click()
+  const applyAgain = await waitFor('#modal[open] #apply:enabled', '予約を確定')
+  applyAgain.click()
+
+  // A rate-limited retry says nothing about the first request, so it must stay retryable
+  await waitFor('#error', '操作が集中しています')
+  const retryLimited = await waitFor('#modal[open] #apply:enabled', 'もう一度確認する')
+  retryLimited.click()
+
   // 2. Receipt shows updated price, cancelToken, receipt copy & .ics download tools
   await waitFor('#details', price)
   const tokenEl = await waitFor('#receiptToken')

@@ -5,6 +5,7 @@ import {
   type AuthEnv,
   assertWriteOrigin,
   authenticate,
+  deriveRetryCredentials,
   generateCancelToken,
   hashToken,
   parseAllowedOrigins,
@@ -342,17 +343,27 @@ export async function handle(
           )
         }
         const prepared = schedule.prepare(parsed.date, parsed.time, parsed.serviceId, parsed.quote)
-        const { token, hash } = await generateCancelToken()
-        const { booking, replayed } = await getDb().create(prepared, {
+        const db = getDb()
+        // Whoever knows the key can read the token back, so only unguessable UUID keys qualify.
+        const recoverable = isUuid(idempotencyKey)
+        const { token, hash, storedKey } = recoverable
+          ? await deriveRetryCredentials(
+              env.SUPABASE_SECRET_KEY ?? '',
+              auth.workspace,
+              idempotencyKey,
+            )
+          : { ...(await generateCancelToken()), storedKey: idempotencyKey }
+        const { booking, replayed } = await db.create(prepared, {
           customerName: parsed.customerName,
           customerContact: parsed.customerContact,
           notes: parsed.notes,
           cancelTokenHash: hash,
-          idempotencyKey,
+          idempotencyKey: storedKey,
         })
-        const publicBooking: CreatedBooking = replayed
-          ? stripToPublicBooking(booking)
-          : { ...stripToPublicBooking(booking), cancelToken: token }
+        const publicBooking: CreatedBooking =
+          replayed && !recoverable
+            ? stripToPublicBooking(booking)
+            : { ...stripToPublicBooking(booking), cancelToken: token }
         if (!replayed) {
           waitUntil(
             dispatchWebhook(

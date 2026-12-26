@@ -20,7 +20,7 @@ Clinic Booking Kit は、**AI 予約アシスタント（実行時エージェ�
 | `get_clinic_info` | Public | 院名・タイムゾーン・受付期間・メニュー一覧（`quote` 付き）を取得 |
 | `get_availability` | Public | 予約可能期間全体の空き枠数を **1 リクエスト** で取得（N+1 回避） |
 | `get_slots` | Public | 指定日・メニューの開始時刻一覧を取得 |
-| `create_booking` | Public | 予約を確定（`quote` 必須、`idempotencyKey` 推奨）。完了時に一度限りの `cancelToken` を返却 |
+| `create_booking` | Public | 予約を確定（`quote` 必須、`idempotencyKey` 推奨）。完了時に `cancelToken` を返却（UUID のキーなら再送でも同じ値） |
 | `cancel_booking` | Public | `cancelToken` で未来の予約をキャンセル |
 | `admin_list_bookings` | Admin (`Bearer`) | 指定日の予約台帳をページネーション付きで取得 |
 | `admin_cancel_booking` | Admin (`Bearer`) | 予約 UUID を指定して未来の予約をキャンセル |
@@ -53,7 +53,7 @@ curl -s http://127.0.0.1:5173/api/mcp \
         "serviceId":"regular",
         "quote":"[\"regular\",\"鍼灸施術\",45,5500]",
         "customerName":"山田 太郎",
-        "idempotencyKey":"agent-req-001"
+        "idempotencyKey":"4b0c6f0e-6d0b-4d5e-9a51-2f8f3f0f7c11"
       }
     }
   }'
@@ -78,6 +78,8 @@ curl -s http://127.0.0.1:5173/api/mcp \
 ### 冪等性（`Idempotency-Key`）
 
 ネットワークタイムアウト時の再試行で二重予約や誤った `SLOT_CONFLICT` を防ぐため、REST では `Idempotency-Key` ヘッダ、MCP では `idempotencyKey` 引数を必ず付与してください。同一ワークスペース・同一キー・同一条件での再送は既存予約を安全に返却します（REST では `200` + `Idempotent-Replayed: true`）。
+
+キーには予約ごとに新しく生成したランダムな UUID を使ってください（上の例の値は使い回さないでください）。UUID なら、作成時の応答が届かなかった場合も再送で同じ `cancelToken` を受け取れます。UUID 以外のキーの再送では `cancelToken` を返しません。キーと予約内容を知る人はトークンを取得できるため、キーも秘密情報として扱ってください。
 
 ## 3. コーディングエージェントによるカスタマイズ
 

@@ -110,7 +110,7 @@ test('MCP エンドポイントで公開予約フロー・冪等リトライ・�
     serviceId: service.id,
     quote: service.quote,
     customerName: 'MCP Agent User',
-    idempotencyKey: 'mcp-retry-key-1',
+    idempotencyKey: crypto.randomUUID(),
   }
   const created = await rpc('tools/call', { name: 'create_booking', arguments: createArgs })
   assert.ok(!created.result?.isError)
@@ -124,11 +124,12 @@ test('MCP エンドポイントで公開予約フロー・冪等リトライ・�
   // Safe idempotent retry returns existing booking with replayed=true
   const retry = await rpc('tools/call', { name: 'create_booking', arguments: createArgs })
   const retryData = retry.result?.structuredContent as {
-    booking: { id: string }
+    booking: { id: string; cancelToken?: string }
     replayed: boolean
   }
   assert.equal(retryData.replayed, true)
   assert.equal(retryData.booking.id, createdData.booking.id)
+  assert.equal(retryData.booking.cancelToken, createdData.booking.cancelToken)
 
   // Different key for same slot returns structured SLOT_CONFLICT
   const conflict = await rpc('tools/call', {

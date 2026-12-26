@@ -219,6 +219,31 @@ test('public モード: 非ブラウザ(Origin なし)の予約作成・Webhook 
   assert.equal((await handle(badOrigin, localJwtEnv, { send: offline, now })).status, 403)
 })
 
+test('UUID の再送キーは平文で DB に渡さず、秘密鍵が変われば別のキーとして扱う', async () => {
+  const { body } = exampleBooking()
+  const key = crypto.randomUUID()
+  const storedKey = async (secret: string) => {
+    let stored: unknown
+    const req = new Request(`${origin}/api/bookings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
+      body: JSON.stringify(body),
+    })
+    const send = async (_url: string, init: RequestInit) => {
+      stored = (JSON.parse(String(init.body)) as Record<string, unknown>).p_idempotency_key
+      return Response.json([])
+    }
+    await handle(req, { ...publicEnv, SUPABASE_SECRET_KEY: secret }, { send, now })
+    assert.ok(typeof stored === 'string' && stored.length <= 128)
+    return stored
+  }
+  const first = await storedKey('sb_secret_fake_for_tests_AAAAAA')
+  assert.ok(!first.includes(key))
+  assert.equal(await storedKey('sb_secret_fake_for_tests_AAAAAA'), first)
+  // 一致した再送には、必ず保存済みハッシュと対応するトークンを返せる。
+  assert.notEqual(await storedKey('sb_secret_fake_for_tests_BBBBBB'), first)
+})
+
 test('public モード: 認証の試行上限に達したら、正しい管理者トークンでも 429 を返す', async () => {
   const exhausted = { ...publicEnv, AUTH_LIMIT: deny }
   const withToken = new Request(`${origin}/api/clinic`, {

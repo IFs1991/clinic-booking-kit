@@ -114,7 +114,7 @@ test('workerd 上の Worker が予約作成を Webhook へ通知する', async (
 
   const res = await mf.dispatchFetch('http://localhost/api/bookings', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
     body: JSON.stringify({
       date: day.date,
       time: day.firstAvailableTime,

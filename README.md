@@ -7,7 +7,7 @@
 ## 主な特徴
 
 - **二重予約を DB レベルで確実に防止**: PostgreSQL の GiST 排他制約（拡張不要のカスタム range 型）＋ `pg_advisory_xact_lock`、さらに RLS＋テーブル直接権限全剥奪＋`SECURITY DEFINER` RPC で堅牢に隔離。
-- **公開予約と管理機能の分離**: 予約フォーム・空き状況・セルフキャンセル（一度限りの暗号トークン `cancelToken`）は公開、管理台帳と管理者キャンセルは `Authorization: Bearer <ADMIN_API_TOKEN>` で保護。オプションで多人数ハンズオン用の `workshop` モードも切替可能。
+- **公開予約と管理機能の分離**: 予約フォーム・空き状況・セルフキャンセル（予約ごとの暗号トークン `cancelToken`）は公開、管理台帳と管理者キャンセルは `Authorization: Bearer <ADMIN_API_TOKEN>` で保護。オプションで多人数ハンズオン用の `workshop` モードも切替可能。
 - **AI エージェントネイティブ**:
   - ステートレス **MCP エンドポイント**（`POST /api/mcp`）で予約・空き確認・キャンセル・管理台帳操作に対応
   - **OpenAPI 3.1**（`GET /api/openapi.json`）と **`GET /llms.txt`** を標準配信

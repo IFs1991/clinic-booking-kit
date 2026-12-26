@@ -141,6 +141,12 @@ function hideIfWorkshopUnauthorized(error: unknown): boolean {
 }
 
 const UNCERTAIN = '処理結果を確認できませんでした。再操作の前に予約状況を確認してください。'
+const BOOKING_UNCERTAIN =
+  '通信が途切れ、予約できたか確認できませんでした。もう一度確認しても、二重に予約されることはありません。'
+
+// The outcome is still open: this attempt was refused, or its result never arrived.
+// Only a retry with the same key can settle it.
+class RetryableError extends Error {}
 
 type ApiOptions = {
   body?: unknown
@@ -172,7 +178,9 @@ async function api<T>(
       : { signal, headers }
 
   const res = await fetch(`/api/${path}`, init).catch(() => {
-    throw new Error(options.body !== undefined ? UNCERTAIN : '通信できませんでした。')
+    throw options.body !== undefined
+      ? new RetryableError(UNCERTAIN)
+      : new Error('通信できませんでした。')
   })
   const data: unknown = await res.json().catch(() => null)
   const serverMessage =
@@ -182,15 +190,18 @@ async function api<T>(
     throw new AuthError(serverMessage)
   }
   if (options.body !== undefined && res.status >= 500) {
-    throw new Error(UNCERTAIN)
+    throw new RetryableError(UNCERTAIN)
+  }
+  if (options.body !== undefined && res.status === 429) {
+    throw new RetryableError(serverMessage)
   }
   if (!res.ok) {
     throw new Error(serverMessage)
   }
   if (!valid(data)) {
-    throw new Error(
-      options.body !== undefined ? UNCERTAIN : '受信したデータを確認できませんでした。',
-    )
+    throw options.body !== undefined
+      ? new RetryableError(UNCERTAIN)
+      : new Error('受信したデータを確認できませんでした。')
   }
   return data
 }
@@ -614,11 +625,22 @@ const modal = $('modal')
 const buttons = [$('apply'), $('back')]
 let dialogId = 0
 
+// Keep each request's key until its outcome is known, so confirming the same details again
+// is a retry instead of a second booking that conflicts with the first.
+const pendingKeys = new Map<string, string>()
+
+function retryKeyFor(requestBody: string): string {
+  const key = pendingKeys.get(requestBody) ?? crypto.randomUUID()
+  pendingKeys.set(requestBody, key)
+  return key
+}
+
 function confirmAction(details: string, action: CreateBookingInput | AdminBooking) {
   const id = ++dialogId
   ++requestId
   const isCancel = 'id' in action
-  const idempotencyKey = isCancel ? undefined : crypto.randomUUID()
+  const requestBody = JSON.stringify(action)
+  const idempotencyKey = isCancel ? undefined : retryKeyFor(requestBody)
   buttons.forEach((b) => {
     b.disabled = false
   })
@@ -636,6 +658,7 @@ function confirmAction(details: string, action: CreateBookingInput | AdminBookin
     buttons.forEach((b) => {
       b.disabled = true
     })
+    $('error').textContent = ''
     try {
       if (isCancel) {
         const b = await api('admin/bookings/cancel', isBooking, {
@@ -661,12 +684,23 @@ function confirmAction(details: string, action: CreateBookingInput | AdminBookin
         ) {
           throw new Error(UNCERTAIN)
         }
+        pendingKeys.delete(requestBody)
+        note()
         updateLastReceiptBanner(b)
         showReceipt(b)
         void refreshAvailability(false)
       }
     } catch (e) {
       if (id !== dialogId) return
+      if (!isCancel && e instanceof RetryableError) {
+        $('error').textContent = e.message === UNCERTAIN ? BOOKING_UNCERTAIN : e.message
+        $('apply').textContent = 'もう一度確認する'
+        note(
+          '予約できたか確認できていません。同じ内容でもう一度「予約内容を確認」へ進むと、二重に予約せずに結果を確認できます。',
+        )
+        return
+      }
+      pendingKeys.delete(requestBody)
       $('error').textContent = errorText(e)
       $('apply').onclick = () => modal.close()
       $('apply').textContent = '閉じる'
