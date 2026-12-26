@@ -144,12 +144,9 @@ const UNCERTAIN = '処理結果を確認できませんでした。再操作の�
 const BOOKING_UNCERTAIN =
   '通信が途切れ、予約できたか確認できませんでした。もう一度確認しても、二重に予約されることはありません。'
 
-// The request may or may not have been applied; only a retry with the same key can tell.
-class UncertainError extends Error {
-  constructor() {
-    super(UNCERTAIN)
-  }
-}
+// The outcome is still open: this attempt was refused, or its result never arrived.
+// Only a retry with the same key can settle it.
+class RetryableError extends Error {}
 
 type ApiOptions = {
   body?: unknown
@@ -181,7 +178,9 @@ async function api<T>(
       : { signal, headers }
 
   const res = await fetch(`/api/${path}`, init).catch(() => {
-    throw options.body !== undefined ? new UncertainError() : new Error('通信できませんでした。')
+    throw options.body !== undefined
+      ? new RetryableError(UNCERTAIN)
+      : new Error('通信できませんでした。')
   })
   const data: unknown = await res.json().catch(() => null)
   const serverMessage =
@@ -191,14 +190,17 @@ async function api<T>(
     throw new AuthError(serverMessage)
   }
   if (options.body !== undefined && res.status >= 500) {
-    throw new UncertainError()
+    throw new RetryableError(UNCERTAIN)
+  }
+  if (options.body !== undefined && res.status === 429) {
+    throw new RetryableError(serverMessage)
   }
   if (!res.ok) {
     throw new Error(serverMessage)
   }
   if (!valid(data)) {
     throw options.body !== undefined
-      ? new UncertainError()
+      ? new RetryableError(UNCERTAIN)
       : new Error('受信したデータを確認できませんでした。')
   }
   return data
@@ -690,8 +692,8 @@ function confirmAction(details: string, action: CreateBookingInput | AdminBookin
       }
     } catch (e) {
       if (id !== dialogId) return
-      if (!isCancel && e instanceof UncertainError) {
-        $('error').textContent = BOOKING_UNCERTAIN
+      if (!isCancel && e instanceof RetryableError) {
+        $('error').textContent = e.message === UNCERTAIN ? BOOKING_UNCERTAIN : e.message
         $('apply').textContent = 'もう一度確認する'
         note(
           '予約できたか確認できていません。同じ内容でもう一度「予約内容を確認」へ進むと、二重に予約せずに結果を確認できます。',
