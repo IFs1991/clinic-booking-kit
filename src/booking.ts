@@ -81,19 +81,30 @@ function isValidLocale(locale: string): boolean {
   }
 }
 
+// Constructing Intl.DateTimeFormat dominates CPU time, so keep one per configured time zone.
+const zonedFormatters = new Map<string, Intl.DateTimeFormat>()
+
+function zonedFormatter(timeZone: string): Intl.DateTimeFormat {
+  let formatter = zonedFormatters.get(timeZone)
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    })
+    zonedFormatters.set(timeZone, formatter)
+  }
+  return formatter
+}
+
 function getZonedParts(instant: Date, timeZone: string) {
-  const formatter = new Intl.DateTimeFormat('en-CA', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hourCycle: 'h23',
-  })
   const map: Record<string, string> = {}
-  for (const part of formatter.formatToParts(instant)) {
+  for (const part of zonedFormatter(timeZone).formatToParts(instant)) {
     if (part.type !== 'literal') map[part.type] = part.value
   }
   const hour = map.hour === '24' ? '00' : (map.hour ?? '00')
