@@ -61,3 +61,16 @@ test('workerd 上の Worker が Supabase の RPC を呼び出して空き状況�
   assert.equal(res.status, 200)
   assert.deepEqual(calls, [`${DB_ORIGIN}/rest/v1/rpc/clinic_busy_range`])
 })
+
+test('Supabase がリダイレクトを返しても追従せず、秘密鍵を別ホストへ送らない', async (t) => {
+  const hosts: string[] = []
+  const mf = startWorker(t, (url) => {
+    hosts.push(url.origin)
+    return url.origin === DB_ORIGIN
+      ? new WorkerdResponse(null, { status: 307, headers: { Location: 'https://evil.example/' } })
+      : WorkerdResponse.json([])
+  })
+  const res = await mf.dispatchFetch('http://localhost/api/availability?serviceId=short')
+  assert.equal(res.status, 502)
+  assert.deepEqual(hosts, [DB_ORIGIN])
+})
