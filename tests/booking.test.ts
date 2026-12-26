@@ -219,6 +219,17 @@ test('日付フォーマッタは高コストなので、空き状況の計算�
   assert.equal(formatters.mock.callCount(), 0)
 })
 
+test('受付日数を増やしても、空き状況の計算でタイムゾーン変換の回数は増えない', (t) => {
+  const conversions = t.mock.method(Intl.DateTimeFormat.prototype, 'formatToParts')
+  const countFor = (bookingWindowDays: number) => {
+    const target = scheduleFor({ ...config, bookingWindowDays }, clock)
+    conversions.mock.resetCalls()
+    target.availability('short', [])
+    return conversions.mock.callCount()
+  }
+  assert.equal(countFor(90), countFor(14))
+})
+
 test('異なるメニューでも重なる枠を隠す。隣接・取消済み・別日の予約は妨げない', () => {
   const existing: Booking = {
     id: 'a',
