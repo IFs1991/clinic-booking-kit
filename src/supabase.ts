@@ -189,7 +189,8 @@ export function supabase(env: SupabaseKeys, workspace: string, send: Send = fetc
     try {
       response = await send(url.toString(), {
         method: 'POST',
-        redirect: 'error',
+        // workerd rejects 'error'. 'manual' never forwards the key; a 3xx falls through to !response.ok.
+        redirect: 'manual',
         signal: AbortSignal.timeout(8000),
         headers,
         body: JSON.stringify({ ...params, p_workspace: workspace }),

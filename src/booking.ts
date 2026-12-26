@@ -81,19 +81,30 @@ function isValidLocale(locale: string): boolean {
   }
 }
 
+// Constructing Intl.DateTimeFormat dominates CPU time, so keep one per configured time zone.
+const zonedFormatters = new Map<string, Intl.DateTimeFormat>()
+
+function zonedFormatter(timeZone: string): Intl.DateTimeFormat {
+  let formatter = zonedFormatters.get(timeZone)
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    })
+    zonedFormatters.set(timeZone, formatter)
+  }
+  return formatter
+}
+
 function getZonedParts(instant: Date, timeZone: string) {
-  const formatter = new Intl.DateTimeFormat('en-CA', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hourCycle: 'h23',
-  })
   const map: Record<string, string> = {}
-  for (const part of formatter.formatToParts(instant)) {
+  for (const part of zonedFormatter(timeZone).formatToParts(instant)) {
     if (part.type !== 'literal') map[part.type] = part.value
   }
   const hour = map.hour === '24' ? '00' : (map.hour ?? '00')
@@ -330,15 +341,25 @@ export function scheduleFromCompiled(clinic: CompiledClinic, now: () => Date = (
     }
   }
 
+  // Only slots on the cutoff's own local date need an exact time zone conversion;
+  // any other date is entirely before or after it.
+  function acceptsFrom(instant: Date): (date: string, time: string) => boolean {
+    const cutoffMs = instant.getTime() + clinic.leadTimeMinutes * 60_000
+    const cutoffDate = getZonedParts(new Date(cutoffMs), clinic.timezone).date
+    return (date, time) =>
+      date === cutoffDate
+        ? zonedToUtcMs(date, time, clinic.timezone) >= cutoffMs
+        : date > cutoffDate
+  }
+
   function computeSlotsForDay(
     date: string,
     service: PublishedService,
     busy: readonly (Booking | BusySlot)[],
-    instant: Date,
+    accepts: (date: string, time: string) => boolean,
   ): Slot[] {
     const blocks = hoursFor(date)
     if (blocks.length === 0) return []
-    const cutoffMs = instant.getTime() + clinic.leadTimeMinutes * 60_000
     const active = busy.filter(
       (b) => b.date === date && (!('status' in b) || b.status === 'booked'),
     )
@@ -348,8 +369,7 @@ export function scheduleFromCompiled(clinic: CompiledClinic, now: () => Date = (
       for (let m = toMinutes(from); m + span <= toMinutes(to); m += clinic.stepMinutes) {
         const time = toClock(m)
         const end = toClock(m + span)
-        const future = zonedToUtcMs(date, time, clinic.timezone) >= cutoffMs
-        const available = future && !active.some((b) => b.time < end && time < b.end)
+        const available = accepts(date, time) && !active.some((b) => b.time < end && time < b.end)
         result.push({ time, end, available })
       }
     }
@@ -371,14 +391,19 @@ export function scheduleFromCompiled(clinic: CompiledClinic, now: () => Date = (
       )
     }
     if (!day.open) return []
-    return computeSlotsForDay(date, service, busy, instant)
+    return computeSlotsForDay(date, service, busy, acceptsFrom(instant))
   }
 
-  function slots(date: string, serviceId: string, busy: readonly (Booking | BusySlot)[]): Slot[] {
+  function requireService(serviceId: string): PublishedService {
     const service = clinic.services.find((s) => s.id === serviceId)
     if (!service) {
       throw new BookingError(400, 'メニューを選んでください。', 'VALIDATION_ERROR')
     }
+    return service
+  }
+
+  function slots(date: string, serviceId: string, busy: readonly (Booking | BusySlot)[]): Slot[] {
+    const service = requireService(serviceId)
     return schedule(date, service, busy)
   }
 
@@ -386,17 +411,15 @@ export function scheduleFromCompiled(clinic: CompiledClinic, now: () => Date = (
     serviceId: string,
     busy: readonly (Booking | BusySlot)[],
   ): DayAvailability[] {
-    const service = clinic.services.find((s) => s.id === serviceId)
-    if (!service) {
-      throw new BookingError(400, 'メニューを選んでください。', 'VALIDATION_ERROR')
-    }
+    const service = requireService(serviceId)
     const instant = now()
     const days = calendar(instant)
+    const accepts = acceptsFrom(instant)
     return days.map((day) => {
       if (!day.open) {
         return { date: day.date, open: false, availableCount: 0, firstAvailableTime: null }
       }
-      const daySlots = computeSlotsForDay(day.date, service, busy, instant)
+      const daySlots = computeSlotsForDay(day.date, service, busy, accepts)
       const openSlots = daySlots.filter((s) => s.available)
       return {
         date: day.date,
@@ -446,6 +469,7 @@ export function scheduleFromCompiled(clinic: CompiledClinic, now: () => Date = (
     currentZonedNow,
     hoursFor,
     info,
+    requireService,
     slots,
     availability,
     prepare,

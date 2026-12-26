@@ -319,7 +319,7 @@ export async function handle(
         if (!from || !to)
           throw new BookingError(500, '日程を取得できませんでした。', 'INTERNAL_ERROR')
         // Validate serviceId before touching DB
-        schedule.availability(serviceId, [])
+        schedule.requireService(serviceId)
         const busy = await getDb().busyRange(from, to)
         return schedule.availability(serviceId, busy)
       },

@@ -38,6 +38,8 @@ Read this file before modifying code or migrations.
    - Only log safe diagnostic metadata (`operation`, `httpStatus`, `pgCode`, `code`, `path`, `errorName`) via `src/logger.ts`.
 7. **Inject config in tests; never mutate imported `clinic.json`.**
    - Pass `{ config }` or `{ getConfig }` to `handle()` / `createDemo()`.
+8. **Cover every outbound `fetch` in `tests/workerd.test.ts`.**
+   - Node.js accepts options that the Workers runtime rejects (e.g. `redirect: 'error'`), so Node-only tests can pass while production fails.
 
 ## Common Customization Recipes
 

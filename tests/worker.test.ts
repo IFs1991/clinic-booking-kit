@@ -219,6 +219,20 @@ test('public モード: 非ブラウザ(Origin なし)の予約作成・Webhook 
   assert.equal((await handle(badOrigin, localJwtEnv, { send: offline, now })).status, 403)
 })
 
+test('public モード: 認証の試行上限に達したら、正しい管理者トークンでも 429 を返す', async () => {
+  const exhausted = { ...publicEnv, AUTH_LIMIT: deny }
+  const withToken = new Request(`${origin}/api/clinic`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  })
+  const limited = await handle(withToken, exhausted, { send: offline, now })
+  assert.equal(limited.status, 429)
+  assert.equal(limited.headers.get('Retry-After'), '60')
+
+  // 認証ヘッダーのない一般の予約客は影響を受けない。
+  const visitor = new Request(`${origin}/api/clinic`)
+  assert.equal((await handle(visitor, exhausted, { send: offline, now })).status, 200)
+})
+
 test('workshop モード: 個別認証、期限切れ、CSRF 防御、レート制限を検証する', async () => {
   for (const path of ['/', '/api/clinic', '/api/admin/bookings?date=2027-02-01']) {
     assert.equal(
@@ -299,6 +313,17 @@ test('config DI と stale quote / 過大入力 / 502 エラー時の構造化エ
   const errText = await upstreamErr.text()
   assert.ok(!errText.includes('secret'))
   assert.equal((JSON.parse(errText) as { code: string }).code, 'UPSTREAM_ERROR')
+})
+
+test('存在しないメニューの空き照会は、DBを呼び出さずに 400 を返す', async () => {
+  for (const path of [
+    '/api/availability?serviceId=unknown',
+    '/api/slots?date=2027-02-01&serviceId=unknown',
+  ]) {
+    const res = await handle(new Request(origin + path), publicEnv, { send: offline, now })
+    assert.equal(res.status, 400)
+    assert.equal(((await res.json()) as { code: string }).code, 'VALIDATION_ERROR')
+  }
 })
 
 test('ALLOWED_FRAME_ANCESTORS: public HTML のみ有効なオリジンの iframe 埋め込みを許可する', async () => {
