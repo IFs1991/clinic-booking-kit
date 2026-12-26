@@ -141,6 +141,15 @@ function hideIfWorkshopUnauthorized(error: unknown): boolean {
 }
 
 const UNCERTAIN = '処理結果を確認できませんでした。再操作の前に予約状況を確認してください。'
+const BOOKING_UNCERTAIN =
+  '通信が途切れ、予約できたか確認できませんでした。もう一度確認しても、二重に予約されることはありません。'
+
+// The request may or may not have been applied; only a retry with the same key can tell.
+class UncertainError extends Error {
+  constructor() {
+    super(UNCERTAIN)
+  }
+}
 
 type ApiOptions = {
   body?: unknown
@@ -172,7 +181,7 @@ async function api<T>(
       : { signal, headers }
 
   const res = await fetch(`/api/${path}`, init).catch(() => {
-    throw new Error(options.body !== undefined ? UNCERTAIN : '通信できませんでした。')
+    throw options.body !== undefined ? new UncertainError() : new Error('通信できませんでした。')
   })
   const data: unknown = await res.json().catch(() => null)
   const serverMessage =
@@ -182,15 +191,15 @@ async function api<T>(
     throw new AuthError(serverMessage)
   }
   if (options.body !== undefined && res.status >= 500) {
-    throw new Error(UNCERTAIN)
+    throw new UncertainError()
   }
   if (!res.ok) {
     throw new Error(serverMessage)
   }
   if (!valid(data)) {
-    throw new Error(
-      options.body !== undefined ? UNCERTAIN : '受信したデータを確認できませんでした。',
-    )
+    throw options.body !== undefined
+      ? new UncertainError()
+      : new Error('受信したデータを確認できませんでした。')
   }
   return data
 }
@@ -636,6 +645,7 @@ function confirmAction(details: string, action: CreateBookingInput | AdminBookin
     buttons.forEach((b) => {
       b.disabled = true
     })
+    $('error').textContent = ''
     try {
       if (isCancel) {
         const b = await api('admin/bookings/cancel', isBooking, {
@@ -667,6 +677,11 @@ function confirmAction(details: string, action: CreateBookingInput | AdminBookin
       }
     } catch (e) {
       if (id !== dialogId) return
+      if (!isCancel && e instanceof UncertainError) {
+        $('error').textContent = BOOKING_UNCERTAIN
+        $('apply').textContent = 'もう一度確認する'
+        return
+      }
       $('error').textContent = errorText(e)
       $('apply').onclick = () => modal.close()
       $('apply').textContent = '閉じる'
