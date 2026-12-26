@@ -212,6 +212,13 @@ test('availability() で受付期間全体の空き枠数と最初の空き時�
   })
 })
 
+test('日付フォーマッタは高コストなので、空き状況の計算ごとに作り直さない', (t) => {
+  schedule.availability('short', [])
+  const formatters = t.mock.method(Intl, 'DateTimeFormat')
+  schedule.availability('short', [])
+  assert.equal(formatters.mock.callCount(), 0)
+})
+
 test('異なるメニューでも重なる枠を隠す。隣接・取消済み・別日の予約は妨げない', () => {
   const existing: Booking = {
     id: 'a',
