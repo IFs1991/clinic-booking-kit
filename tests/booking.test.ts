@@ -318,3 +318,12 @@ test('clinic.json の設定名を書き間違えたら、無視せずエラー�
   )
   assert.doesNotThrow(() => scheduleFor({ ...config, $schema: './clinic.schema.json' }))
 })
+
+test('メニューの設定名を書き間違えたら、どのメニューかを示してエラーにする', () => {
+  // bufferMinutes のつもりの準備時間が無視されると、施術の直後に次の予約が入ってしまう。
+  const [first, second, third] = config.services
+  assert.throws(
+    () => scheduleFor({ ...config, services: [first, { ...second, buffer: 15 }, third] }),
+    /services\[1\].*"buffer".*bufferMinutes/s,
+  )
+})
