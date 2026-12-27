@@ -541,3 +541,20 @@ test('ALLOWED_ORIGINS: 許可したサイトは、エラーも含めて公開予
     assert.equal(readable(res), null)
   }
 })
+
+test('ALLOWED_ORIGINS: 末尾のスラッシュや大文字は吸収し、不正な指定は許可しない', async () => {
+  const allows = async (setting: string, from: string) =>
+    (await preflight('/api/bookings', from, { ...publicEnv, ALLOWED_ORIGINS: setting })).status ===
+    204
+  assert.ok(await allows('https://partner.example/', partner))
+  assert.ok(await allows('https://Partner.example', partner))
+  assert.ok(await allows('https://other.example, https://partner.example', partner))
+  assert.ok(await allows('http://localhost:3000', 'http://localhost:3000'))
+
+  assert.ok(!(await allows('*', partner)))
+  assert.ok(!(await allows('https://*.example', partner)))
+  assert.ok(!(await allows('https://partner.example/booking', partner)))
+  assert.ok(!(await allows('http://partner.example', 'http://partner.example')))
+  // sandbox 付き iframe などは、どのサイトでも Origin: null を名乗れる。
+  assert.ok(!(await allows('null', 'null')))
+})
