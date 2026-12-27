@@ -28,7 +28,31 @@ async function confirmBooking() {
   apply.click()
 }
 
+async function fill(id: string, value: string) {
+  const input = await waitFor(`#${id}`)
+  if (!(input instanceof HTMLInputElement)) throw new Error(`${id} は入力欄ではありません`)
+  input.value = value
+}
+
+async function expectReviewBlocked(message: string, focusId: string) {
+  const review = await waitFor('#review:enabled')
+  review.click()
+  await waitFor('#customerError', message)
+  if (document.querySelector('#modal[open]')) throw new Error('未入力のまま確認画面が開きました')
+  if (document.activeElement?.id !== focusId) throw new Error(`${focusId} に移動しません`)
+}
+
 async function run() {
+  // 0. Required customer fields are marked, and missing ones stop before the confirm dialog
+  await waitFor('#customerNameMark', '必須')
+  await waitFor('#customerContactMark', '必須')
+  const firstSlot = await waitFor('#slots button:enabled')
+  firstSlot.click()
+  await expectReviewBlocked('お名前とご連絡先', 'customerName')
+  await fill('customerName', 'ブラウザ テスト')
+  await expectReviewBlocked('ご連絡先', 'customerContact')
+  await fill('customerContact', 'browser@example.com')
+
   // 1. Server updates price right before first submit -> QUOTE_STALE 409
   await confirmBooking()
   await waitFor('#error', 'メニューが変更')
@@ -39,9 +63,7 @@ async function run() {
   const price = document.getElementById('price')?.textContent?.trim()
   if (!price) throw new Error('料金が表示されません')
 
-  // Fill optional customer name and re-confirm booking
-  const nameInput = document.getElementById('customerName')
-  if (nameInput instanceof HTMLInputElement) nameInput.value = 'ブラウザ テスト'
+  // Customer fields survive the refresh, so the updated terms can be confirmed right away
   await confirmBooking()
 
   // The booking was saved but its response was lost: retrying must recover the same booking

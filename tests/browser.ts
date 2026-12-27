@@ -26,7 +26,10 @@ function resolveBrowserPath(): string {
 
 test('実画面での料金変更、応答が途切れた後の再送、トークン表示、管理台帳ログインと取消', async (t) => {
   // Inject a cloned config object instead of mutating imported clinic.json.
-  let liveConfig = structuredClone(baseConfig)
+  let liveConfig = {
+    ...structuredClone(baseConfig),
+    requiredCustomerFields: ['customerName', 'customerContact'],
+  }
   const demo = await createDemo({
     adminToken: 'browser-test-admin-token-1234',
     getConfig: () => liveConfig,
