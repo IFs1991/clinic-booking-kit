@@ -1,6 +1,6 @@
 import type { AuthMode } from './shared/types.ts'
 
-export const APP_VERSION = '0.4.1'
+export const APP_VERSION = '0.5.0'
 
 const ERROR_CODES = [
   'VALIDATION_ERROR',

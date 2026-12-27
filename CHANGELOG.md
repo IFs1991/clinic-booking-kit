@@ -1,6 +1,8 @@
 # 更新履歴
 
-## 未リリース
+## v0.5.0 — Workers 上の接続不具合の修正・予約時の必須項目
+
+**v0.4.1 以前をお使いの方は更新してください。** Cloudflare Workers 上で DB に接続できず、空き枠確認と予約が失敗する不具合を修正しています。DB マイグレーションの追加はありません。
 
 ### 追加
 - **予約時の必須項目を設定可能に**: [clinic.json](clinic.json) の `requiredCustomerFields` で、お名前（`customerName`）と連絡先（`customerContact`）を必須にできます。画面に「必須」と表示し、REST / MCP からの未入力の予約も `400 VALIDATION_ERROR` で拒否します。
