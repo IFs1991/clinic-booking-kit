@@ -76,7 +76,14 @@ function exampleBooking() {
   const service = services[0]
   const slot = schedule.slots(day.date, service.id, []).find((t) => t.available)
   assert.ok(slot)
-  const body = { date: day.date, time: slot.time, serviceId: service.id, quote: service.quote }
+  const body = {
+    date: day.date,
+    time: slot.time,
+    serviceId: service.id,
+    quote: service.quote,
+    customerName: '予約 太郎',
+    customerContact: 'taro@example.com',
+  }
   return { schedule, day, service, slot, body }
 }
 
@@ -342,7 +349,7 @@ test('config DI と stale quote / 過大入力 / 502 エラー時の構造化エ
 })
 
 test('必須の顧客項目がない予約は、REST でも MCP でも DB に書き込まず 400 で断る', async () => {
-  const { body } = exampleBooking()
+  const { customerName: _name, customerContact: _contact, ...body } = exampleBooking().body
   const options = {
     now,
     config: { ...config, requiredCustomerFields: ['customerName', 'customerContact'] },

@@ -57,6 +57,7 @@ test('ローカル体験版で予約・冪等リトライ・セルフキャン�
     serviceId: service.id,
     quote: service.quote,
     customerName: '体験 太郎',
+    customerContact: 'taiken@example.com',
   }
 
   // Stale quote rejected
@@ -124,7 +125,14 @@ async function bookingClient(t: TestContext) {
   assert.ok(day && service)
   const [slot] = schedule.slots(day.date, service.id, [])
   assert.ok(slot)
-  const body = { date: day.date, time: slot.time, serviceId: service.id, quote: service.quote }
+  const body = {
+    date: day.date,
+    time: slot.time,
+    serviceId: service.id,
+    quote: service.quote,
+    customerName: '予約 太郎',
+    customerContact: 'taro@example.com',
+  }
   const post = async (path: string, data: object, key?: string) => {
     const res = await demo.fetch(
       new Request(`http://localhost/api/${path}`, {

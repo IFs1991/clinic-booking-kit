@@ -110,6 +110,7 @@ test('MCP エンドポイントで公開予約フロー・冪等リトライ・�
     serviceId: service.id,
     quote: service.quote,
     customerName: 'MCP Agent User',
+    customerContact: 'agent@example.com',
     idempotencyKey: crypto.randomUUID(),
   }
   const created = await rpc('tools/call', { name: 'create_booking', arguments: createArgs })

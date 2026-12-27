@@ -120,6 +120,8 @@ test('workerd 上の Worker が予約作成を Webhook へ通知する', async (
       time: day.firstAvailableTime,
       serviceId: service.id,
       quote: service.quote,
+      customerName: '予約 太郎',
+      customerContact: 'taro@example.com',
     }),
   })
   assert.equal(res.status, 201)

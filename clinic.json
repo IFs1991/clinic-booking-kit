@@ -6,6 +6,7 @@
   "currency": "JPY",
   "bookingWindowDays": 14,
   "leadTimeMinutes": 0,
+  "requiredCustomerFields": ["customerName", "customerContact"],
   "hours": [["09:00", "12:00"], ["13:00", "18:00"]],
   "weekdayHours": {},
   "closedWeekdays": [0],
