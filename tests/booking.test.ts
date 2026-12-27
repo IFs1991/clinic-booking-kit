@@ -305,3 +305,16 @@ test('必須にする顧客項目を設定でき、省略時はすべて任意�
     assert.throws(() => requiredFor(invalid), /requiredCustomerFields/)
   }
 })
+
+test('clinic.json の設定名を書き間違えたら、無視せずエラーにする', () => {
+  // closedDates のつもりで書いた休診日が無視されると、休みの日に予約が入ってしまう。
+  assert.throws(
+    () => scheduleFor({ ...config, closedDate: ['2027-02-02'] }),
+    /"closedDate".*closedDates/s,
+  )
+  assert.throws(
+    () => scheduleFor({ ...config, leadTimeMinute: 60, ClosedDates: [] }),
+    /"leadTimeMinute", "ClosedDates"/,
+  )
+  assert.doesNotThrow(() => scheduleFor({ ...config, $schema: './clinic.schema.json' }))
+})
