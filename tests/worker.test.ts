@@ -5,6 +5,7 @@ import config from '../clinic.json' with { type: 'json' }
 import { credentialMessage } from '../src/access.ts'
 import { DEFAULT_WORKSPACE_ID } from '../src/auth.ts'
 import { scheduleFor } from '../src/booking.ts'
+import type { Send } from '../src/supabase.ts'
 import { handle, type WorkerBindings } from '../src/worker.ts'
 
 const origin = 'https://booking.example'
@@ -338,6 +339,61 @@ test('config DI と stale quote / 過大入力 / 502 エラー時の構造化エ
   const errText = await upstreamErr.text()
   assert.ok(!errText.includes('secret'))
   assert.equal((JSON.parse(errText) as { code: string }).code, 'UPSTREAM_ERROR')
+})
+
+test('必須の顧客項目がない予約は、REST でも MCP でも DB に書き込まず 400 で断る', async () => {
+  const { body } = exampleBooking()
+  const options = {
+    now,
+    config: { ...config, requiredCustomerFields: ['customerName', 'customerContact'] },
+  }
+  const post = (path: string, data: object, send: Send = offline) =>
+    handle(
+      new Request(`${origin}${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+      }),
+      publicEnv,
+      { ...options, send },
+    )
+  const mcp = (args: object) =>
+    post('/api/mcp', {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'create_booking', arguments: args },
+    })
+
+  const name = { customerName: '予約 花子' }
+  const contact = { customerContact: 'hanako@example.com' }
+  for (const [customer, missing] of [
+    [{}, /お名前.*ご連絡先/],
+    [name, /ご連絡先/],
+    [contact, /お名前/],
+    [{ ...name, customerContact: ' 　' }, /ご連絡先/],
+  ] as const) {
+    const rest = await post('/api/bookings', { ...body, ...customer })
+    assert.equal(rest.status, 400)
+    const error = (await rest.json()) as { error: string; code: string }
+    assert.equal(error.code, 'VALIDATION_ERROR')
+    assert.match(error.error, missing)
+
+    const tool = (await (await mcp({ ...body, ...customer })).json()) as {
+      result: { isError?: boolean; structuredContent: unknown }
+    }
+    assert.equal(tool.result.isError, true)
+    assert.deepEqual(tool.result.structuredContent, { ...error, status: 400 })
+  }
+
+  // 必須項目がそろっていれば DB まで進む。
+  let saved: Record<string, unknown> = {}
+  await post('/api/bookings', { ...body, ...name, ...contact }, async (_url, init) => {
+    saved = JSON.parse(String(init.body)) as Record<string, unknown>
+    return Response.json([])
+  })
+  assert.equal(saved.p_customer_name, name.customerName)
+  assert.equal(saved.p_customer_contact, contact.customerContact)
 })
 
 test('存在しないメニューの空き照会は、DBを呼び出さずに 400 を返す', async () => {
