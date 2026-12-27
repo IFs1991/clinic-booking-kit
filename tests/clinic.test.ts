@@ -61,8 +61,10 @@ test('画面の要素IDが重複せず、参照先の要素とファイルが存
 test('.dev.vars.example で案内する項目は、.dev.vars から Worker に渡る項目だけにする', () => {
   // 開発サーバーが .dev.vars から渡すのは secret だけで、text は cloudflare.config.ts の値が使われる。
   const env: Record<string, { type: string }> = cloudflareConfig.worker.env
-  const example = readFileSync(new URL('../.dev.vars.example', import.meta.url), 'utf8')
-  const names = Array.from(example.matchAll(/^#?\s*([A-Z_]+)=/gm), ([, name]) => name)
+  const names = Array.from(
+    read('.dev.vars.example').matchAll(/^#?\s*([A-Z_]+)=/gm),
+    ([, name]) => name,
+  )
   assert.ok(names.includes('SUPABASE_URL'))
   assert.deepEqual(
     names.filter((name) => env[name]?.type !== 'secret'),

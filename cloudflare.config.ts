@@ -20,7 +20,8 @@ const config = defineConfig({
       // Optional webhook notification target & HMAC-SHA256 signing secret.
       WEBHOOK_URL: bindings.secret(),
       WEBHOOK_SECRET: bindings.secret(),
-      // Optional overrides: 'public' | 'workshop', custom tenant UUID, CORS origins, iframe embed origins.
+      // Plain settings: edit the values here. `.dev.vars` does not override them.
+      // 'public' | 'workshop', custom tenant UUID, CORS origins, iframe embed origins.
       AUTH_MODE: bindings.text(''),
       DEFAULT_WORKSPACE_ID: bindings.text(''),
       ALLOWED_ORIGINS: bindings.text(''),
