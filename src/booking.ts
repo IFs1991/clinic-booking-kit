@@ -42,6 +42,11 @@ const DEFAULT_WINDOW_DAYS = 14
 const DEFAULT_LEAD_TIME_MINUTES = 0
 const WEEKDAY_KEYS: WeekdayKey[] = ['0', '1', '2', '3', '4', '5', '6']
 
+const CUSTOMER_FIELD_LABELS: Record<CustomerField, string> = {
+  customerName: 'お名前',
+  customerContact: 'ご連絡先（メールまたは電話番号）',
+}
+
 const toMinutes = (s: string) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3))
 const toClock = (n: number) =>
   [Math.floor(n / 60), n % 60].map((x) => String(x).padStart(2, '0')).join(':')
@@ -415,6 +420,14 @@ export function scheduleFromCompiled(clinic: CompiledClinic, now: () => Date = (
     return service
   }
 
+  function requireCustomer(customer: Partial<Record<CustomerField, string>>): void {
+    const missing = clinic.requiredCustomerFields.filter((field) => !customer[field])
+    if (missing.length > 0) {
+      const labels = missing.map((field) => CUSTOMER_FIELD_LABELS[field]).join('と')
+      throw new BookingError(400, `${labels}を入力してください。`, 'VALIDATION_ERROR')
+    }
+  }
+
   function slots(date: string, serviceId: string, busy: readonly (Booking | BusySlot)[]): Slot[] {
     const service = requireService(serviceId)
     return schedule(date, service, busy)
@@ -483,6 +496,7 @@ export function scheduleFromCompiled(clinic: CompiledClinic, now: () => Date = (
     hoursFor,
     info,
     requireService,
+    requireCustomer,
     slots,
     availability,
     prepare,
