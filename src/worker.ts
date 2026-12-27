@@ -49,6 +49,26 @@ const MAX_BODY_BYTES = 4096
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
 const DEFAULT_COMPILED_CLINIC = compileClinic(defaultConfig)
 
+// Admin routes are left out on purpose: the ledger holds PII, so it stays same-origin.
+const CORS_PATHS = new Set([
+  '/api/health',
+  '/api/openapi.json',
+  '/api/clinic',
+  '/api/availability',
+  '/api/slots',
+  '/api/bookings',
+  '/api/bookings/cancel',
+  '/api/mcp',
+])
+
+/** CORS headers for browsers on ALLOWED_ORIGINS, or null when the request does not qualify. */
+function corsHeaders(req: Request, env: AuthEnv, path: string): Record<string, string> | null {
+  const origin = req.headers.get('Origin')
+  if (!origin || !CORS_PATHS.has(path) || resolveAuthMode(env) !== 'public') return null
+  if (!parseAllowedOrigins(env.ALLOWED_ORIGINS).has(origin)) return null
+  return { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' }
+}
+
 function securityHeaders(
   isHttps: boolean,
   cacheControl = 'private, no-store',
@@ -217,6 +237,21 @@ export async function handle(
     }
 
     const path = url.pathname
+    const cors = corsHeaders(req, env, path)
+    if (cors && req.method === 'OPTIONS' && req.headers.has('Access-Control-Request-Method')) {
+      // `Authorization` is not listed, so other sites cannot send the admin token.
+      return new Response(null, {
+        status: 204,
+        headers: {
+          ...baseHeaders,
+          ...cors,
+          'Access-Control-Allow-Methods': 'GET, POST',
+          'Access-Control-Allow-Headers': 'Content-Type, Idempotency-Key, MCP-Protocol-Version',
+          'Access-Control-Max-Age': '600',
+        },
+      })
+    }
+
     const schedule =
       options.config === undefined
         ? scheduleFromCompiled(DEFAULT_COMPILED_CLINIC, now)
