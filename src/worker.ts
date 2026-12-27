@@ -62,10 +62,15 @@ const CORS_PATHS = new Set([
 ])
 
 /** CORS headers for browsers on ALLOWED_ORIGINS, or null when the request does not qualify. */
-function corsHeaders(req: Request, env: AuthEnv, path: string): Record<string, string> | null {
+function corsHeaders(
+  req: Request,
+  env: AuthEnv,
+  path: string,
+  allowedOrigins: Set<string>,
+): Record<string, string> | null {
   const origin = req.headers.get('Origin')
-  if (!origin || !CORS_PATHS.has(path) || resolveAuthMode(env) !== 'public') return null
-  if (!parseAllowedOrigins(env.ALLOWED_ORIGINS).has(origin)) return null
+  if (!origin || !allowedOrigins.has(origin)) return null
+  if (!CORS_PATHS.has(path) || resolveAuthMode(env) !== 'public') return null
   return {
     'Access-Control-Allow-Origin': origin,
     'Access-Control-Expose-Headers': 'Retry-After, Idempotent-Replayed',
@@ -231,7 +236,10 @@ export async function handle(
   const url = new URL(req.url)
   const isHttps = url.protocol === 'https:'
   const isLocal = LOOPBACK_HOSTS.has(url.hostname)
-  const cors = corsHeaders(req, env, url.pathname)
+  const allowedOrigins = parseAllowedOrigins(
+    req.headers.has('Origin') ? env.ALLOWED_ORIGINS : undefined,
+  )
+  const cors = corsHeaders(req, env, url.pathname, allowedOrigins)
   const baseHeaders = { ...securityHeaders(isHttps), ...cors }
   const json = (status: number, data: unknown, extraHeaders: Record<string, string> = {}) =>
     Response.json(data, { status, headers: { ...baseHeaders, ...extraHeaders } })
@@ -323,7 +331,6 @@ export async function handle(
       return response
     }
 
-    const allowedOrigins = parseAllowedOrigins(env.ALLOWED_ORIGINS)
     const enforceRate = async (kind: 'read' | 'write') => {
       const limiter = kind === 'read' ? env.READ_LIMIT : env.WRITE_LIMIT
       if (!(await limiter.limit({ key: auth.rateKey })).success) {

@@ -234,33 +234,22 @@ export function requireAdmin(context: AuthContext): void {
   }
 }
 
-export function parseAllowedOrigins(raw: string | undefined): Set<string> {
-  if (!raw) return new Set()
-  return new Set(
-    raw
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean),
-  )
-}
-
-const FRAME_LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]'])
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]'])
 
 /**
- * Strictly validates origins allowed to embed the public booking page in an iframe.
+ * Strictly validates a list of trusted origins from an environment variable.
  * Accepts comma- or whitespace-separated HTTPS origins (plus loopback HTTP for local testing).
  * Rejects wildcards, paths, credentials, and CSP injection characters.
  */
-export function parseFrameAncestors(raw: string | undefined): string[] {
-  if (!raw) return []
-  const valid: string[] = []
-  const seen = new Set<string>()
+function parseOrigins(raw: string | undefined, invalidEvent: string): Set<string> {
+  const valid = new Set<string>()
+  if (!raw) return valid
   for (const token of raw.split(/[\s,]+/).filter(Boolean)) {
     try {
       const parsed = new URL(token)
       const isAllowedProtocol =
         parsed.protocol === 'https:' ||
-        (parsed.protocol === 'http:' && FRAME_LOOPBACK_HOSTS.has(parsed.hostname))
+        (parsed.protocol === 'http:' && LOOPBACK_HOSTS.has(parsed.hostname))
       if (
         !isAllowedProtocol ||
         parsed.username ||
@@ -270,19 +259,24 @@ export function parseFrameAncestors(raw: string | undefined): string[] {
         parsed.hash ||
         token.includes('*')
       ) {
-        logWarn('config.invalid_frame_ancestor', { reason: 'rejected_origin' })
+        logWarn(invalidEvent, { reason: 'rejected_origin' })
         continue
       }
-      if (!seen.has(parsed.origin)) {
-        seen.add(parsed.origin)
-        valid.push(parsed.origin)
-      }
+      valid.add(parsed.origin)
     } catch {
-      logWarn('config.invalid_frame_ancestor', { reason: 'parse_error' })
+      logWarn(invalidEvent, { reason: 'parse_error' })
     }
   }
   return valid
 }
+
+/** Browser origins, besides this site, that may call the public booking API. */
+export const parseAllowedOrigins = (raw: string | undefined): Set<string> =>
+  parseOrigins(raw, 'config.invalid_allowed_origin')
+
+/** Origins allowed to embed the public booking page in an iframe. */
+export const parseFrameAncestors = (raw: string | undefined): string[] =>
+  Array.from(parseOrigins(raw, 'config.invalid_frame_ancestor'))
 
 export function assertWriteOrigin(
   req: Request,
