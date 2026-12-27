@@ -76,6 +76,7 @@ export type DemoOptions = {
   now?: () => Date
   webhookUrl?: string
   webhookSecret?: string
+  allowedOrigins?: string
 }
 
 export async function createDemo(options: DemoOptions = {}) {
@@ -91,6 +92,7 @@ export async function createDemo(options: DemoOptions = {}) {
     SUPABASE_SECRET_KEY: 'sb_secret_local_demo_0000000000',
     WEBHOOK_URL: options.webhookUrl,
     WEBHOOK_SECRET: options.webhookSecret,
+    ALLOWED_ORIGINS: options.allowedOrigins,
     AUTH_LIMIT: allow,
     READ_LIMIT: allow,
     WRITE_LIMIT: allow,
@@ -141,7 +143,11 @@ const FORWARDED_HEADERS = [
   'x-clinic-request',
   'x-clinic-demo',
   'accept',
+  'access-control-request-method',
+  'access-control-request-headers',
 ] as const
+
+const SERVED_METHODS = new Set(['GET', 'HEAD', 'POST', 'OPTIONS'])
 
 // Loopback-only HTTP server for local preview and automated testing.
 export async function listen(serve: (req: Request) => Promise<Response>, port = 0) {
@@ -149,13 +155,9 @@ export async function listen(serve: (req: Request) => Promise<Response>, port = 
   let origin = ''
   const server = createServer(async (incoming, outgoing) => {
     try {
-      const method = incoming.method
+      const method = incoming.method ?? ''
       const path = incoming.url ?? '/'
-      if (
-        incoming.headers.host !== host ||
-        !path.startsWith('/') ||
-        (method !== 'POST' && method !== 'GET' && method !== 'HEAD')
-      ) {
+      if (incoming.headers.host !== host || !path.startsWith('/') || !SERVED_METHODS.has(method)) {
         outgoing.writeHead(400).end()
         return
       }

@@ -453,3 +453,108 @@ test('ALLOWED_FRAME_ANCESTORS: public HTML のみ有効なオリジンの iframe
   assert.equal(workshopEmbed.headers.get('X-Frame-Options'), 'DENY')
   assert.match(workshopEmbed.headers.get('Content-Security-Policy') ?? '', /frame-ancestors 'none'/)
 })
+
+const partner = 'https://partner.example'
+const corsEnv: WorkerBindings = { ...publicEnv, ALLOWED_ORIGINS: partner }
+const preflight = (path: string, from = partner, env = corsEnv) =>
+  handle(
+    new Request(origin + path, {
+      method: 'OPTIONS',
+      headers: {
+        Origin: from,
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'content-type,idempotency-key',
+      },
+    }),
+    env,
+    { send: offline, now },
+  )
+
+test('ALLOWED_ORIGINS: 許可したサイトの事前確認にだけ、公開予約 API の利用を認める', async () => {
+  for (const path of ['/api/bookings', '/api/bookings/cancel', '/api/mcp']) {
+    const res = await preflight(path)
+    assert.equal(res.status, 204)
+    assert.equal(res.headers.get('Access-Control-Allow-Origin'), partner)
+    assert.match(res.headers.get('Access-Control-Allow-Methods') ?? '', /POST/)
+    const allowed = res.headers.get('Access-Control-Allow-Headers')?.toLowerCase() ?? ''
+    assert.match(allowed, /content-type/)
+    assert.match(allowed, /idempotency-key/)
+    // 管理者トークンは別サイトから送らせない。
+    assert.doesNotMatch(allowed, /authorization|\*/)
+    assert.equal(res.headers.get('Access-Control-Allow-Credentials'), null)
+  }
+
+  const rejected = [
+    await preflight('/api/bookings', 'https://evil.example'),
+    await preflight('/api/bookings', partner, publicEnv),
+    await preflight('/api/admin/bookings'),
+    await preflight('/api/admin/bookings/cancel'),
+    await preflight('/api/bookings', partner, { ...workshopEnv, ALLOWED_ORIGINS: partner }),
+  ]
+  for (const res of rejected) {
+    assert.ok(res.status >= 400)
+    assert.equal(res.headers.get('Access-Control-Allow-Origin'), null)
+  }
+})
+
+test('ALLOWED_ORIGINS: 許可したサイトは、エラーも含めて公開予約 API の応答を読める', async () => {
+  const { body } = exampleBooking()
+  const call = (path: string, init: RequestInit = {}, from = partner, env = corsEnv) =>
+    handle(
+      new Request(origin + path, {
+        ...init,
+        headers: { Origin: from, 'Content-Type': 'application/json', ...init.headers },
+      }),
+      env,
+      { send: offline, now },
+    )
+  const post = (data: object) => ({ method: 'POST', body: JSON.stringify(data) })
+  const readable = (res: Response) => res.headers.get('Access-Control-Allow-Origin')
+
+  const limited = { ...corsEnv, READ_LIMIT: deny }
+  const responses: [number, Response][] = [
+    [200, await call('/api/clinic')],
+    [400, await call('/api/bookings', post({}))],
+    [409, await call('/api/bookings', post({ ...body, quote: 'outdated' }))],
+    [429, await call('/api/clinic', {}, partner, limited)],
+    [200, await call('/api/mcp', post({ jsonrpc: '2.0', id: 1, method: 'tools/list' }))],
+    [202, await call('/api/mcp', post({ jsonrpc: '2.0', method: 'notifications/initialized' }))],
+  ]
+  for (const [status, res] of responses) {
+    assert.equal(res.status, status)
+    assert.equal(readable(res), partner)
+    assert.equal(res.headers.get('Vary'), 'Origin')
+    // 再試行までの秒数と、再送だったかどうかも読めるようにする。
+    const exposed = res.headers.get('Access-Control-Expose-Headers') ?? ''
+    assert.match(exposed, /Retry-After/)
+    assert.match(exposed, /Idempotent-Replayed/)
+  }
+
+  const admin = { headers: { Authorization: `Bearer ${adminToken}` } }
+  for (const res of [
+    await call('/api/clinic', {}, 'https://evil.example'),
+    await call('/api/clinic', {}, partner, publicEnv),
+    await call('/api/admin/bookings?date=2027-02-01', admin),
+    await call('/api/admin/bookings?date=2027-02-01'),
+    await call('/'),
+  ]) {
+    assert.equal(readable(res), null)
+  }
+})
+
+test('ALLOWED_ORIGINS: 末尾のスラッシュや大文字は吸収し、不正な指定は許可しない', async () => {
+  const allows = async (setting: string, from: string) =>
+    (await preflight('/api/bookings', from, { ...publicEnv, ALLOWED_ORIGINS: setting })).status ===
+    204
+  assert.ok(await allows('https://partner.example/', partner))
+  assert.ok(await allows('https://Partner.example', partner))
+  assert.ok(await allows('https://other.example, https://partner.example', partner))
+  assert.ok(await allows('http://localhost:3000', 'http://localhost:3000'))
+
+  assert.ok(!(await allows('*', partner)))
+  assert.ok(!(await allows('https://*.example', partner)))
+  assert.ok(!(await allows('https://partner.example/booking', partner)))
+  assert.ok(!(await allows('http://partner.example', 'http://partner.example')))
+  // sandbox 付き iframe などは、どのサイトでも Origin: null を名乗れる。
+  assert.ok(!(await allows('null', 'null')))
+})

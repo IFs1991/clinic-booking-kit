@@ -24,6 +24,13 @@ function resolveBrowserPath(): string {
   return 'google-chrome'
 }
 
+const runBrowser = (url: string) =>
+  promisify(execFile)(
+    resolveBrowserPath(),
+    ['--headless', '--no-first-run', '--disable-background-networking', '--dump-dom', url],
+    { timeout: 45_000, windowsHide: true },
+  )
+
 test('実画面での料金変更、応答が途切れた後の再送、トークン表示、管理台帳ログインと取消', async (t) => {
   // Inject a cloned config object instead of mutating imported clinic.json.
   let liveConfig = {
@@ -87,17 +94,81 @@ test('実画面での料金変更、応答が途切れた後の再送、トー�
   })
   t.after(() => server.close())
 
-  const { stdout } = await promisify(execFile)(
-    resolveBrowserPath(),
-    [
-      '--headless',
-      '--no-first-run',
-      '--disable-background-networking',
-      '--dump-dom',
-      server.origin,
-    ],
-    { timeout: 45_000, windowsHide: true },
-  )
+  const { stdout } = await runBrowser(server.origin)
   assert.deepEqual(statuses, [409, 201, 200, 429, 200, 200])
   assert.equal(stdout.match(/<title>(.*?)<\/title>/)?.[1], 'PASS')
 })
+
+for (const allowed of [true, false]) {
+  const title = allowed
+    ? '許可したサイトからは予約 API を使えるが、管理台帳は読めない'
+    : '許可していないサイトからは何も読めず、予約もできない'
+  test(`別サイトのブラウザ: ${title}`, async (t) => {
+    const script = browserScript(
+      readFileSync(new URL('browser-partner.ts', import.meta.url), 'utf8'),
+    )
+    let report: (result: unknown) => void = () => {}
+    const result = new Promise<unknown>((resolve) => {
+      report = resolve
+    })
+    t.after(() => report(null))
+
+    let apiOrigin = ''
+    const partner = await listen(async (req) => {
+      const path = new URL(req.url).pathname
+      if (path === '/') {
+        const page = `<script type="module" src="/partner.js?api=${apiOrigin}"></script><img hidden src="/test/wait">`
+        return new Response(page, { headers: { 'Content-Type': 'text/html; charset=utf-8' } })
+      }
+      if (path === '/partner.js') {
+        return new Response(script, {
+          headers: { 'Content-Type': 'text/javascript; charset=utf-8' },
+        })
+      }
+      if (path === '/test/result') report(await req.json())
+      if (path === '/test/wait') await result
+      return new Response(null, { status: 204 })
+    })
+    t.after(() => partner.close())
+
+    const demo = await createDemo({
+      adminToken: 'browser-test-admin-token-1234',
+      allowedOrigins: allowed ? partner.origin : 'https://other.example',
+    })
+    t.after(() => demo.close())
+    const reached: string[] = []
+    const server = await listen((req) => {
+      if (req.method === 'POST') reached.push(new URL(req.url).pathname)
+      return demo.fetch(req)
+    })
+    t.after(() => server.close())
+    apiOrigin = server.origin
+
+    await runBrowser(partner.origin)
+    assert.deepEqual(
+      await result,
+      allowed
+        ? {
+            clinic: 200,
+            slots: 200,
+            created: 201,
+            replayed: [200, 'true'],
+            invalid: [400, 'VALIDATION_ERROR'],
+            cancelled: 200,
+            mcp: 200,
+            admin: 0,
+          }
+        : {
+            clinic: 0,
+            slots: 0,
+            created: 0,
+            replayed: [0, null],
+            invalid: [0, null],
+            cancelled: 0,
+            mcp: 0,
+            admin: 0,
+          },
+    )
+    if (!allowed) assert.deepEqual(reached, [])
+  })
+}

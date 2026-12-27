@@ -7,6 +7,8 @@ export default defineConfig({
     host: '127.0.0.1',
     port: 5173,
     strictPort: true,
+    // Let the Worker answer CORS preflights (ALLOWED_ORIGINS) as it does in production.
+    cors: false,
     fs: {
       deny: [
         '.env',

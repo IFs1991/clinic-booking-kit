@@ -48,6 +48,7 @@ Read this file before modifying code or migrations.
   1. Add unit tests (allow + reject cases) in `tests/booking.test.ts` first.
   2. Implement in `src/booking.ts` (and SQL RPC if enforced at write/cancel time).
   3. Expose any new error code in `src/errors.ts`, `src/openapi.ts`, and `docs/ai-agents.md`.
+- **Add a public API route**: Also add its path to `CORS_PATHS` in `src/worker.ts` so sites in `ALLOWED_ORIGINS` can call it. Never add `/api/admin/*`.
 - **Add multi-staff / multi-room support**: Add a `resource_id` column and include it in the GiST exclusion constraint in a new SQL migration, update `clinic.schema.json` + `src/booking.ts`, and extend `src/supabase.ts` + `src/mcp.ts`.
 - **Connect email / LINE / Slack notifications**: Point `WEBHOOK_URL` + `WEBHOOK_SECRET` at your notification Worker or automation endpoint, and verify `X-Clinic-Signature` (`sha256=<hex>`).
 

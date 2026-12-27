@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { URL } from 'node:url'
 import config from '../clinic.json' with { type: 'json' }
+import cloudflareConfig from '../cloudflare.config.ts'
 import { type Slot, scheduleFor } from '../src/booking.ts'
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
@@ -55,4 +56,18 @@ test('画面の要素IDが重複せず、参照先の要素とファイルが存
     if (path === 'web/app.ts' || path.startsWith('api/') || path === 'llms.txt') continue
     assert.ok(read(`public/${path}`).length, `public/${path} が空です。`)
   }
+})
+
+test('.dev.vars.example で案内する項目は、.dev.vars から Worker に渡る項目だけにする', () => {
+  // 開発サーバーが .dev.vars から渡すのは secret だけで、text は cloudflare.config.ts の値が使われる。
+  const env: Record<string, { type: string }> = cloudflareConfig.worker.env
+  const names = Array.from(
+    read('.dev.vars.example').matchAll(/^#?\s*([A-Z_]+)=/gm),
+    ([, name]) => name,
+  )
+  assert.ok(names.includes('SUPABASE_URL'))
+  assert.deepEqual(
+    names.filter((name) => env[name]?.type !== 'secret'),
+    [],
+  )
 })
