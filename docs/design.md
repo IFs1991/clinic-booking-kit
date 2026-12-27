@@ -35,7 +35,7 @@ Browser / AI Agent (REST or MCP)
 | 店舗情報 | `GET /api/clinic` | Public | 院名、タイムゾーン、通貨、受付期間、メニュー＋`quote` |
 | 期間空き状況 | `GET /api/availability?serviceId=...` | Public | 予約可能期間全体の空き枠数を **1 クエリ** で返却（N+1 回避、PII ゼロ） |
 | 日別空き枠 | `GET /api/slots?date=YYYY-MM-DD&serviceId=...` | Public | 指定日の開始時刻一覧（PII ゼロ） |
-| 予約作成 | `POST /api/bookings` | Public | `date`, `time`, `serviceId`, `quote`＋任意顧客情報。`Idempotency-Key` 対応。完了時に `cancelToken` を返却 |
+| 予約作成 | `POST /api/bookings` | Public | `date`, `time`, `serviceId`, `quote`＋顧客情報（`requiredCustomerFields` の項目は必須）。`Idempotency-Key` 対応。完了時に `cancelToken` を返却 |
 | セルフキャンセル | `POST /api/bookings/cancel` | Public (`cancelToken`) | トークン照合で未来の予約をキャンセル |
 | 管理台帳 | `GET /api/admin/bookings?date=YYYY-MM-DD&limit=50&offset=0` | Admin (`Bearer`) | 顧客情報・キャンセル履歴を含むページネーション付き台帳 |
 | 管理キャンセル | `POST /api/admin/bookings/cancel` | Admin (`Bearer`) | 予約 UUID 指定で未来の予約をキャンセル |
@@ -62,6 +62,10 @@ Browser / AI Agent (REST or MCP)
    - `public.clinic_bookings` は RLS 有効化＋全ロール（`service_role` 含む）のテーブル直接権限を剥奪し、`SECURITY DEFINER SET search_path = ''` の RPC 関数経由のみで操作します。
    - 公開空き確認用 `clinic_busy_range` は `(date, start_time, end_time)` のみを返し、顧客名・連絡先・メモ・トークンハッシュは DB の外に出ません。
    - `cancelToken` は SHA-256 ハッシュのみを保存し、平文トークンは作成時の応答と、同じ UUID キーによる再送の応答でのみ返します。
+
+7. **匿名予約の制限（`requiredCustomerFields`）**:
+   - `clinic.json` で指定した項目（`customerName` / `customerContact`）が空の予約は、REST・MCP とも DB に書き込む前に `400 VALIDATION_ERROR` で拒否します。
+   - 確認するのは入力の有無だけです。連絡先が実在するか、本人のものかは検証しないため、でたらめな値を使った大量予約は防げません。不特定多数に公開する場合は、`WRITE_LIMIT` の調整に加え、Cloudflare Turnstile や WAF などの対策を検討してください。
 
 ## 5. 可観測性と非同期 Webhook
 

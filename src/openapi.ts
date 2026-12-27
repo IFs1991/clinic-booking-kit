@@ -161,8 +161,17 @@ export function buildOpenApiSpec(origin: string, clinicName: string, timezone: s
             time: { type: 'string', pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' },
             serviceId: { type: 'string' },
             quote: { type: 'string' },
-            customerName: { type: 'string', maxLength: 120 },
-            customerContact: { type: 'string', maxLength: 200 },
+            customerName: {
+              type: 'string',
+              maxLength: 120,
+              description: 'Required when listed in requiredCustomerFields from GET /api/clinic.',
+            },
+            customerContact: {
+              type: 'string',
+              maxLength: 200,
+              description:
+                'Email or phone. Required when listed in requiredCustomerFields from GET /api/clinic.',
+            },
             notes: { type: 'string', maxLength: 500 },
           },
         },
@@ -183,7 +192,10 @@ export function buildOpenApiSpec(origin: string, clinicName: string, timezone: s
           operationId: 'getClinicInfo',
           summary: 'Get clinic metadata, services (with quote snapshots), and open days',
           responses: {
-            '200': { description: 'Clinic configuration and booking window' },
+            '200': {
+              description:
+                'Clinic configuration, booking window, and requiredCustomerFields that every booking must include',
+            },
           },
         },
       },
@@ -419,10 +431,10 @@ export function buildLlmsTxt(
     `- Health Check: ${origin}/api/health`,
     '',
     '## Recommended Booking Workflow for Agents',
-    `1. Call \`GET ${origin}/api/clinic\` (or MCP tool \`get_clinic_info\`) to fetch services and each service's \`quote\` snapshot.`,
+    `1. Call \`GET ${origin}/api/clinic\` (or MCP tool \`get_clinic_info\`) to fetch services, each service's \`quote\` snapshot, and \`requiredCustomerFields\`.`,
     `2. Call \`GET ${origin}/api/availability?serviceId=<id>\` (or MCP tool \`get_availability\`) to find open dates with available slots in a single request.`,
     `3. Call \`GET ${origin}/api/slots?date=YYYY-MM-DD&serviceId=<id>\` (or MCP tool \`get_slots\`) to inspect exact start/end times.`,
-    `4. Call \`POST ${origin}/api/bookings\` (or MCP tool \`create_booking\`) with \`date\`, \`time\`, \`serviceId\`, \`quote\`, optional \`customerName\`/\`customerContact\`/\`notes\`, and a new random UUID as the \`Idempotency-Key\` header (or \`idempotencyKey\` tool argument) so retries are safe. If the response is lost, resend the same request with the same key to get the same booking and \`cancelToken\`.`,
+    `4. Call \`POST ${origin}/api/bookings\` (or MCP tool \`create_booking\`) with \`date\`, \`time\`, \`serviceId\`, \`quote\`, every field in \`requiredCustomerFields\` (ask the user; never invent values), optionally the remaining \`customerName\`/\`customerContact\`/\`notes\`, and a new random UUID as the \`Idempotency-Key\` header (or \`idempotencyKey\` tool argument) so retries are safe. If the response is lost, resend the same request with the same key to get the same booking and \`cancelToken\`.`,
     '5. Persist the returned `cancelToken` and `code` securely so the user can cancel later via `POST /api/bookings/cancel` (or MCP tool `cancel_booking`).',
     '',
     '## Error Handling (Machine-Readable `code`)',

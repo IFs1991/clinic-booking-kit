@@ -2,6 +2,12 @@
 
 ## 未リリース
 
+### 追加
+- **予約時の必須項目を設定可能に**: [clinic.json](clinic.json) の `requiredCustomerFields` で、お名前（`customerName`）と連絡先（`customerContact`）を必須にできます。画面に「必須」と表示し、REST / MCP からの未入力の予約も `400 VALIDATION_ERROR` で拒否します。
+  - 配布する `clinic.json` では両方を必須にしました。初期設定のまま公開しても、匿名では予約できません。
+  - 既存の `clinic.json` に項目がない場合は、従来どおり任意です。匿名予約を止めるには `"requiredCustomerFields": ["customerName", "customerContact"]` を追加してください。
+  - 確認するのは入力の有無だけです。でたらめな値による大量予約は防げません（[docs/design.md](docs/design.md) を参照）。
+
 ### 修正
 - **Cloudflare Workers 上で DB と Webhook に接続できない問題を修正**: workerd が受け付けない `redirect: 'error'` を `'manual'` に変更しました。これまでは空き枠確認・予約・台帳がすべて `502 UPSTREAM_ERROR` になり、Webhook も送信されませんでした。リダイレクトに追従しない（秘密鍵を別ホストへ送らない）動作は変わりません。
 - **空き状況の計算を軽量化**: タイムゾーン変換を必要な日だけに絞り、`GET /api/availability` の CPU 時間を大幅に削減しました。返却内容は変わりません。

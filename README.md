@@ -56,6 +56,7 @@ npm run demo
 | `locale` / `currency` | 金額・日付のロケールと ISO 4217 通貨コード | `"ja-JP"` / `"JPY"` |
 | `bookingWindowDays` | 本日から何日先まで予約を受け付けるか（1〜90） | `14` |
 | `leadTimeMinutes` | 開始時刻の何分前まで予約を受け付けるか | `0` |
+| `requiredCustomerFields` | 予約時に必須とする項目（`"customerName"`＝お名前、`"customerContact"`＝メールまたは電話番号）。`[]` にするか省略すると匿名予約も受け付けます | `["customerName","customerContact"]` |
 | `hours` | 標準の営業時間（重複しない `[開始, 終了]` 配列） | `[["09:00","12:00"],["13:00","18:00"]]` |
 | `weekdayHours` | 曜日別の上書き営業時間（例: 土曜午前のみ `{"6":[["09:00","13:00"]]}`） | `{}` |
 | `closedWeekdays` | 定休曜日（日曜 `0` 〜 土曜 `6`） | `[0]` |
