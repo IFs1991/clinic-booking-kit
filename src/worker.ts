@@ -66,7 +66,11 @@ function corsHeaders(req: Request, env: AuthEnv, path: string): Record<string, s
   const origin = req.headers.get('Origin')
   if (!origin || !CORS_PATHS.has(path) || resolveAuthMode(env) !== 'public') return null
   if (!parseAllowedOrigins(env.ALLOWED_ORIGINS).has(origin)) return null
-  return { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' }
+  return {
+    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Expose-Headers': 'Retry-After, Idempotent-Replayed',
+    Vary: 'Origin',
+  }
 }
 
 function securityHeaders(
@@ -227,7 +231,8 @@ export async function handle(
   const url = new URL(req.url)
   const isHttps = url.protocol === 'https:'
   const isLocal = LOOPBACK_HOSTS.has(url.hostname)
-  const baseHeaders = securityHeaders(isHttps)
+  const cors = corsHeaders(req, env, url.pathname)
+  const baseHeaders = { ...securityHeaders(isHttps), ...cors }
   const json = (status: number, data: unknown, extraHeaders: Record<string, string> = {}) =>
     Response.json(data, { status, headers: { ...baseHeaders, ...extraHeaders } })
 
@@ -237,14 +242,12 @@ export async function handle(
     }
 
     const path = url.pathname
-    const cors = corsHeaders(req, env, path)
     if (cors && req.method === 'OPTIONS' && req.headers.has('Access-Control-Request-Method')) {
       // `Authorization` is not listed, so other sites cannot send the admin token.
       return new Response(null, {
         status: 204,
         headers: {
           ...baseHeaders,
-          ...cors,
           'Access-Control-Allow-Methods': 'GET, POST',
           'Access-Control-Allow-Headers': 'Content-Type, Idempotency-Key, MCP-Protocol-Version',
           'Access-Control-Max-Age': '600',
