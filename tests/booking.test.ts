@@ -289,3 +289,19 @@ test('設定の矛盾とDBの列に収まらないメニューは起動時に拒
     assert.throws(() => scheduleFor({ ...config, services: [{ ...config.services[0], ...value }] }))
   }
 })
+
+test('必須にする顧客項目を設定でき、省略時はすべて任意として公開する', () => {
+  const requiredFor = (requiredCustomerFields?: unknown) =>
+    scheduleFor({ ...config, requiredCustomerFields }, clock).info().requiredCustomerFields
+  assert.deepEqual(requiredFor(), [])
+  assert.deepEqual(requiredFor([]), [])
+  assert.deepEqual(requiredFor(['customerContact']), ['customerContact'])
+  assert.deepEqual(requiredFor(['customerName', 'customerContact']), [
+    'customerName',
+    'customerContact',
+  ])
+  // 書き間違いを見逃すと、必須にしたつもりで匿名予約を受け付けてしまう。
+  for (const invalid of ['customerName', ['name'], ['notes'], [1], null, true]) {
+    assert.throws(() => requiredFor(invalid), /requiredCustomerFields/)
+  }
+})
