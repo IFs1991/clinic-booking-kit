@@ -68,7 +68,7 @@ test('確認後に料金・所要時間・名前・バッファが変わるか�
 })
 
 test('メニュー情報は公開項目だけを返し、表示順と内部メモは予約条件に含めない', () => {
-  const first = { ...config.services[0], memo: '院内用', quote: '設定ファイルの値' }
+  const first = { ...config.services[0], memo: '院内用' }
   const next = scheduleFor({ ...config, services: [...config.services.slice(1), first] }, clock)
   const quote = quoteFor('first')
   assert.equal(typeof quote, 'string')
@@ -79,6 +79,10 @@ test('メニュー情報は公開項目だけを返し、表示順と内部メ�
     quote,
   })
   assert.equal(next.prepare(monday, '10:00', 'first', quote).price, 7500)
+  assert.throws(
+    () => scheduleFor({ ...config, services: [{ ...first, quote: '設定ファイルの値' }] }),
+    /"quote"/,
+  )
 })
 
 test('設定したタイムゾーンと受付日数でカレンダーと空き枠を計算する', () => {

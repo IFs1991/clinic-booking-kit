@@ -61,6 +61,15 @@ const CLINIC_KEYS: Record<keyof Clinic, true> = {
   services: true,
 }
 
+const SERVICE_KEYS: Record<keyof Service, true> = {
+  id: true,
+  name: true,
+  minutes: true,
+  bufferMinutes: true,
+  price: true,
+  memo: true,
+}
+
 /** A misspelled optional setting would otherwise be ignored, e.g. opening a closed day. */
 function assertKnownKeys(value: object, known: Record<string, true>, where: string): void {
   const unknown = Object.keys(value).filter((key) => !Object.hasOwn(known, key))
@@ -275,10 +284,11 @@ function normalizeConfig(input: unknown): NormalizedClinic {
 
   const normalizedServices: PublishedService[] = []
   const seenIds = new Set<string>()
-  for (const raw of services) {
+  for (const [index, raw] of services.entries()) {
     if (!isRecord(raw)) {
       throw new Error('services の ID・名称・施術時間・料金と、IDの重複を確認してください。')
     }
+    assertKnownKeys(raw, SERVICE_KEYS, `clinic.json の services[${index}]`)
     const bufferMinutes = raw.bufferMinutes === undefined ? 0 : raw.bufferMinutes
     if (
       !isServiceId(raw.id) ||

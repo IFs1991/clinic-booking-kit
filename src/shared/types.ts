@@ -17,6 +17,8 @@ export type Service = {
   minutes: number
   price: number
   bufferMinutes?: number
+  /** Internal note: accepted in clinic.json but never published. */
+  memo?: string
 }
 
 export type PublishedService = {
