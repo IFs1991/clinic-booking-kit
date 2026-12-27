@@ -43,6 +43,14 @@ export const isIdempotencyKey = (v: unknown): v is string =>
 export const isCustomerField = (v: unknown): v is CustomerField =>
   v === 'customerName' || v === 'customerContact'
 
+const CUSTOMER_FIELD_LABELS: Record<CustomerField, string> = {
+  customerName: 'お名前',
+  customerContact: 'ご連絡先（メールまたは電話番号）',
+}
+
+export const missingCustomerMessage = (missing: readonly CustomerField[]): string =>
+  `${missing.map((field) => CUSTOMER_FIELD_LABELS[field]).join('と')}を入力してください。`
+
 export function isDate(date: unknown): date is string {
   const instant =
     typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) && !date.startsWith('0000')

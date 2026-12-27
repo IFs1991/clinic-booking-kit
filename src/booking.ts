@@ -21,6 +21,7 @@ import {
   isPrice,
   isRecord,
   isServiceId,
+  missingCustomerMessage,
 } from './shared/validation.ts'
 
 export type {
@@ -41,11 +42,6 @@ const DEFAULT_CURRENCY = 'JPY'
 const DEFAULT_WINDOW_DAYS = 14
 const DEFAULT_LEAD_TIME_MINUTES = 0
 const WEEKDAY_KEYS: WeekdayKey[] = ['0', '1', '2', '3', '4', '5', '6']
-
-const CUSTOMER_FIELD_LABELS: Record<CustomerField, string> = {
-  customerName: 'お名前',
-  customerContact: 'ご連絡先（メールまたは電話番号）',
-}
 
 const toMinutes = (s: string) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3))
 const toClock = (n: number) =>
@@ -423,8 +419,7 @@ export function scheduleFromCompiled(clinic: CompiledClinic, now: () => Date = (
   function requireCustomer(customer: Partial<Record<CustomerField, string>>): void {
     const missing = clinic.requiredCustomerFields.filter((field) => !customer[field])
     if (missing.length > 0) {
-      const labels = missing.map((field) => CUSTOMER_FIELD_LABELS[field]).join('と')
-      throw new BookingError(400, `${labels}を入力してください。`, 'VALIDATION_ERROR')
+      throw new BookingError(400, missingCustomerMessage(missing), 'VALIDATION_ERROR')
     }
   }
 
