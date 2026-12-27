@@ -54,21 +54,22 @@
      <p class="hint" id="slotMessage" role="status"></p>
     </section>
     <section>
-     <h2><span>03</span>ご連絡先・メモ（任意）</h2>
+     <h2><span>03</span>ご連絡先・メモ</h2>
      <div class="fields">
       <label>
-       <span>お名前</span>
-       <input id="customerName" type="text" maxlength="120" autocomplete="name" placeholder="例：山田 太郎">
+       <span>お名前<small id="customerNameMark"></small></span>
+       <input id="customerName" type="text" aria-describedby="customerError" maxlength="120" autocomplete="name" placeholder="例：山田 太郎">
       </label>
       <label>
-       <span>メールまたは電話番号</span>
-       <input id="customerContact" type="text" maxlength="200" autocomplete="email" placeholder="例：taro@example.com">
+       <span>メールまたは電話番号<small id="customerContactMark"></small></span>
+       <input id="customerContact" type="text" aria-describedby="customerError" maxlength="200" autocomplete="email" placeholder="例：taro@example.com">
       </label>
       <label class="full">
-       <span>ご要望・症状メモ</span>
+       <span>ご要望・症状メモ<small>任意</small></span>
        <textarea id="notes" rows="2" maxlength="500" placeholder="気になる症状やご要望があればご記入ください"></textarea>
       </label>
      </div>
+     <p class="errorText" id="customerError" role="alert"></p>
     </section>
    </div>
    <aside>

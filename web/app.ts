@@ -6,6 +6,7 @@ import type {
   ClinicInfo,
   CreateBookingInput,
   CreatedBooking,
+  CustomerField,
   DayAvailability,
   PublishedService,
   Slot,
@@ -20,10 +21,12 @@ import {
   isNonEmptyText,
   isRecord,
   isSlots,
+  missingCustomerMessage,
 } from '../src/shared/validation.ts'
 
 const ADMIN_TOKEN_KEY = 'clinic_admin_token'
 const LEDGER_PAGE_SIZE = 50
+const CUSTOMER_FIELDS: readonly CustomerField[] = ['customerName', 'customerContact']
 
 // Embed mode (?embed=1) hides header/footer for seamless iframe integration on clinic homepages.
 if (new URLSearchParams(window.location.search).get('embed') === '1') {
@@ -435,6 +438,11 @@ async function loadClinicInfo(): Promise<ClinicInfo> {
   } else {
     $('seat').hidden = true
   }
+  for (const field of CUSTOMER_FIELDS) {
+    const required = clinic.requiredCustomerFields.includes(field)
+    $(field).required = required
+    $(`${field}Mark`).textContent = required ? '必須' : '任意'
+  }
   document.title = `${clinic.name} | オンライン予約`
   const chosen = clinic.services.find((s) => s.id === service?.id) ?? clinic.services[0]
   if (!chosen) throw new Error('施術メニューがありません。')
@@ -807,6 +815,12 @@ $('reopenReceipt').onclick = () => {
 
 $('review').onclick = () => {
   if (!slot || !date) return
+  const missing = clinic.requiredCustomerFields.filter((field) => !$(field).value.trim())
+  $('customerError').textContent = missing.length > 0 ? missingCustomerMessage(missing) : ''
+  if (missing[0]) {
+    $(missing[0]).focus()
+    return
+  }
   const customerName = $('customerName').value.trim()
   const customerContact = $('customerContact').value.trim()
   const notes = $('notes').value.trim()
