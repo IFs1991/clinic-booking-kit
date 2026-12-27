@@ -28,6 +28,8 @@ export type PublishedService = {
   quote: string
 }
 
+export type CustomerField = 'customerName' | 'customerContact'
+
 export type Clinic = {
   $schema?: string
   name: string
@@ -36,6 +38,7 @@ export type Clinic = {
   currency?: string
   bookingWindowDays?: number
   leadTimeMinutes?: number
+  requiredCustomerFields?: CustomerField[]
   hours: HoursBlock[]
   weekdayHours?: WeekdayHours
   closedWeekdays: number[]
@@ -102,6 +105,7 @@ export type ClinicInfo = {
   currency: string
   bookingWindowDays: number
   leadTimeMinutes: number
+  requiredCustomerFields: CustomerField[]
   today: string
   days: DaySchedule[]
   services: PublishedService[]

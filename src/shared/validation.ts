@@ -3,6 +3,7 @@ import type {
   Booking,
   ClinicInfo,
   CreatedBooking,
+  CustomerField,
   DayAvailability,
   LedgerPage,
   PublishedService,
@@ -38,6 +39,9 @@ export const isCancelToken = (v: unknown): v is string =>
 
 export const isIdempotencyKey = (v: unknown): v is string =>
   typeof v === 'string' && IDEMPOTENCY_KEY_PATTERN.test(v)
+
+export const isCustomerField = (v: unknown): v is CustomerField =>
+  v === 'customerName' || v === 'customerContact'
 
 export function isDate(date: unknown): date is string {
   const instant =
@@ -76,6 +80,8 @@ export function isClinicInfo(v: unknown): v is ClinicInfo {
     typeof v.leadTimeMinutes === 'number' &&
     Number.isInteger(v.leadTimeMinutes) &&
     v.leadTimeMinutes >= 0 &&
+    Array.isArray(v.requiredCustomerFields) &&
+    v.requiredCustomerFields.every(isCustomerField) &&
     isDate(v.today) &&
     (v.authMode === 'public' || v.authMode === 'workshop') &&
     typeof v.adminAuthRequired === 'boolean' &&

@@ -47,6 +47,16 @@
       "default": 0,
       "description": "Minimum notice in minutes required before a slot start time."
     },
+    "requiredCustomerFields": {
+      "type": "array",
+      "default": [],
+      "description": "Customer fields that every booking must include. Omit or leave empty to accept anonymous bookings.",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": ["customerName", "customerContact"]
+      }
+    },
     "hours": {
       "type": "array",
       "minItems": 1,
