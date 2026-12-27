@@ -57,6 +57,8 @@ test('public モードで予約・ページネーション・過去予約キャ�
           time,
           serviceId: service.id,
           quote: service.quote,
+          customerName: '予約 太郎',
+          customerContact: 'taro@example.com',
         }),
       }),
       bindings,
@@ -177,7 +179,14 @@ test('workshop モード: 発行した2人分のログイン情報でWorkerか�
   const service = services[0]
   const slot = schedule.slots(day.date, service.id, []).find((s) => s.available)
   assert.ok(slot)
-  const body = { date: day.date, time: slot.time, serviceId: service.id, quote: service.quote }
+  const body = {
+    date: day.date,
+    time: slot.time,
+    serviceId: service.id,
+    quote: service.quote,
+    customerName: '予約 太郎',
+    customerContact: 'taro@example.com',
+  }
   const ledger = `/api/admin/bookings?date=${day.date}`
 
   async function run(

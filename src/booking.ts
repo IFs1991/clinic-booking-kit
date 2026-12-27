@@ -3,6 +3,7 @@ import type {
   Booking,
   BusySlot,
   Clinic,
+  CustomerField,
   DayAvailability,
   DaySchedule,
   HoursBlock,
@@ -14,11 +15,13 @@ import type {
 } from './shared/types.ts'
 import {
   isClock,
+  isCustomerField,
   isDate,
   isNonEmptyText,
   isPrice,
   isRecord,
   isServiceId,
+  missingCustomerMessage,
 } from './shared/validation.ts'
 
 export type {
@@ -147,6 +150,7 @@ type NormalizedClinic = {
   currency: string
   bookingWindowDays: number
   leadTimeMinutes: number
+  requiredCustomerFields: CustomerField[]
   hours: HoursBlock[]
   weekdayHours: WeekdayHours
   closedWeekdays: number[]
@@ -190,6 +194,14 @@ function normalizeConfig(input: unknown): NormalizedClinic {
     input.leadTimeMinutes === undefined ? DEFAULT_LEAD_TIME_MINUTES : input.leadTimeMinutes
   if (!isIntInRange(leadTimeMinutes, 0, 43_200)) {
     throw new Error('clinic.json の leadTimeMinutes は 0〜43200 の整数で指定してください。')
+  }
+
+  const requiredCustomerFields =
+    input.requiredCustomerFields === undefined ? [] : input.requiredCustomerFields
+  if (!Array.isArray(requiredCustomerFields) || !requiredCustomerFields.every(isCustomerField)) {
+    throw new Error(
+      'clinic.json の requiredCustomerFields は "customerName" と "customerContact" の配列で指定してください。',
+    )
   }
 
   const { hours, closedWeekdays, services } = input
@@ -272,6 +284,7 @@ function normalizeConfig(input: unknown): NormalizedClinic {
     currency,
     bookingWindowDays,
     leadTimeMinutes,
+    requiredCustomerFields: [...requiredCustomerFields],
     hours: hours.map(([a, b]) => [a, b]),
     weekdayHours,
     closedWeekdays: [...closedWeekdays],
@@ -335,6 +348,7 @@ export function scheduleFromCompiled(clinic: CompiledClinic, now: () => Date = (
       currency: clinic.currency,
       bookingWindowDays: clinic.bookingWindowDays,
       leadTimeMinutes: clinic.leadTimeMinutes,
+      requiredCustomerFields: [...clinic.requiredCustomerFields],
       services: structuredClone(clinic.services),
       today: today.date,
       days,
@@ -400,6 +414,13 @@ export function scheduleFromCompiled(clinic: CompiledClinic, now: () => Date = (
       throw new BookingError(400, 'メニューを選んでください。', 'VALIDATION_ERROR')
     }
     return service
+  }
+
+  function requireCustomer(customer: Partial<Record<CustomerField, string>>): void {
+    const missing = clinic.requiredCustomerFields.filter((field) => !customer[field])
+    if (missing.length > 0) {
+      throw new BookingError(400, missingCustomerMessage(missing), 'VALIDATION_ERROR')
+    }
   }
 
   function slots(date: string, serviceId: string, busy: readonly (Booking | BusySlot)[]): Slot[] {
@@ -470,6 +491,7 @@ export function scheduleFromCompiled(clinic: CompiledClinic, now: () => Date = (
     hoursFor,
     info,
     requireService,
+    requireCustomer,
     slots,
     availability,
     prepare,

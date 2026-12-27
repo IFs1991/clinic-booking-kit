@@ -120,10 +120,15 @@ const PUBLIC_TOOLS: ToolDefinition[] = [
         time: { type: 'string', description: 'Start time (HH:MM).' },
         serviceId: { type: 'string', description: 'Service ID.' },
         quote: { type: 'string', description: 'Quote string from get_clinic_info.' },
-        customerName: { type: 'string', description: 'Optional customer name (max 120 chars).' },
+        customerName: {
+          type: 'string',
+          description:
+            'Customer name (max 120 chars). Required when listed in requiredCustomerFields from get_clinic_info.',
+        },
         customerContact: {
           type: 'string',
-          description: 'Optional customer email or phone (max 200 chars).',
+          description:
+            'Customer email or phone (max 200 chars). Required when listed in requiredCustomerFields from get_clinic_info. Ask the user; never invent a value.',
         },
         notes: { type: 'string', description: 'Optional booking notes (max 500 chars).' },
         idempotencyKey: {

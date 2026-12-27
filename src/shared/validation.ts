@@ -3,6 +3,7 @@ import type {
   Booking,
   ClinicInfo,
   CreatedBooking,
+  CustomerField,
   DayAvailability,
   LedgerPage,
   PublishedService,
@@ -38,6 +39,17 @@ export const isCancelToken = (v: unknown): v is string =>
 
 export const isIdempotencyKey = (v: unknown): v is string =>
   typeof v === 'string' && IDEMPOTENCY_KEY_PATTERN.test(v)
+
+export const isCustomerField = (v: unknown): v is CustomerField =>
+  v === 'customerName' || v === 'customerContact'
+
+const CUSTOMER_FIELD_LABELS: Record<CustomerField, string> = {
+  customerName: 'お名前',
+  customerContact: 'ご連絡先（メールまたは電話番号）',
+}
+
+export const missingCustomerMessage = (missing: readonly CustomerField[]): string =>
+  `${missing.map((field) => CUSTOMER_FIELD_LABELS[field]).join('と')}を入力してください。`
 
 export function isDate(date: unknown): date is string {
   const instant =
@@ -76,6 +88,8 @@ export function isClinicInfo(v: unknown): v is ClinicInfo {
     typeof v.leadTimeMinutes === 'number' &&
     Number.isInteger(v.leadTimeMinutes) &&
     v.leadTimeMinutes >= 0 &&
+    Array.isArray(v.requiredCustomerFields) &&
+    v.requiredCustomerFields.every(isCustomerField) &&
     isDate(v.today) &&
     (v.authMode === 'public' || v.authMode === 'workshop') &&
     typeof v.adminAuthRequired === 'boolean' &&

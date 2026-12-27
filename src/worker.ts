@@ -342,6 +342,7 @@ export async function handle(
             'VALIDATION_ERROR',
           )
         }
+        schedule.requireCustomer(parsed)
         const prepared = schedule.prepare(parsed.date, parsed.time, parsed.serviceId, parsed.quote)
         const db = getDb()
         // Whoever knows the key can read the token back, so only unguessable UUID keys qualify.

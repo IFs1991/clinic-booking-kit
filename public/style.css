@@ -87,6 +87,9 @@ button.primary:hover:not(:disabled),.dates [aria-pressed=true]:hover,.slots [ari
 .fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px}
 .fields label {display:flex;flex-direction:column;gap:5px;font-size:13px;color:var(--muted)}
 .fields label.full {grid-column:1 / -1}
+#customerError {margin-top:12px}
+.fields small {margin-left:6px;font-size:12px}
+.fields label:has(:required) small {color:var(--danger);font-weight:600}
 .fields input, .fields textarea {padding:9px 12px;font-size:14px;color:var(--ink)}
 .card {background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:24px;display:flex;flex-direction:column;gap:12px;max-width:640px}
 .card label {font-size:14px;font-weight:600}
