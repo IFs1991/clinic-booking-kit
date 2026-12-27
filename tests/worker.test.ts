@@ -496,3 +496,48 @@ test('ALLOWED_ORIGINS: 許可したサイトの事前確認にだけ、公開予
     assert.equal(res.headers.get('Access-Control-Allow-Origin'), null)
   }
 })
+
+test('ALLOWED_ORIGINS: 許可したサイトは、エラーも含めて公開予約 API の応答を読める', async () => {
+  const { body } = exampleBooking()
+  const call = (path: string, init: RequestInit = {}, from = partner, env = corsEnv) =>
+    handle(
+      new Request(origin + path, {
+        ...init,
+        headers: { Origin: from, 'Content-Type': 'application/json', ...init.headers },
+      }),
+      env,
+      { send: offline, now },
+    )
+  const post = (data: object) => ({ method: 'POST', body: JSON.stringify(data) })
+  const readable = (res: Response) => res.headers.get('Access-Control-Allow-Origin')
+
+  const limited = { ...corsEnv, READ_LIMIT: deny }
+  const responses: [number, Response][] = [
+    [200, await call('/api/clinic')],
+    [400, await call('/api/bookings', post({}))],
+    [409, await call('/api/bookings', post({ ...body, quote: 'outdated' }))],
+    [429, await call('/api/clinic', {}, partner, limited)],
+    [200, await call('/api/mcp', post({ jsonrpc: '2.0', id: 1, method: 'tools/list' }))],
+    [202, await call('/api/mcp', post({ jsonrpc: '2.0', method: 'notifications/initialized' }))],
+  ]
+  for (const [status, res] of responses) {
+    assert.equal(res.status, status)
+    assert.equal(readable(res), partner)
+    assert.equal(res.headers.get('Vary'), 'Origin')
+    // 再試行までの秒数と、再送だったかどうかも読めるようにする。
+    const exposed = res.headers.get('Access-Control-Expose-Headers') ?? ''
+    assert.match(exposed, /Retry-After/)
+    assert.match(exposed, /Idempotent-Replayed/)
+  }
+
+  const admin = { headers: { Authorization: `Bearer ${adminToken}` } }
+  for (const res of [
+    await call('/api/clinic', {}, 'https://evil.example'),
+    await call('/api/clinic', {}, partner, publicEnv),
+    await call('/api/admin/bookings?date=2027-02-01', admin),
+    await call('/api/admin/bookings?date=2027-02-01'),
+    await call('/'),
+  ]) {
+    assert.equal(readable(res), null)
+  }
+})
