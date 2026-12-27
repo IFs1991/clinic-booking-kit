@@ -43,6 +43,34 @@ const DEFAULT_WINDOW_DAYS = 14
 const DEFAULT_LEAD_TIME_MINUTES = 0
 const WEEKDAY_KEYS: WeekdayKey[] = ['0', '1', '2', '3', '4', '5', '6']
 
+// Typed by `Clinic` so that adding a setting there without listing it here fails to compile.
+const CLINIC_KEYS: Record<keyof Clinic, true> = {
+  $schema: true,
+  name: true,
+  timezone: true,
+  locale: true,
+  currency: true,
+  bookingWindowDays: true,
+  leadTimeMinutes: true,
+  requiredCustomerFields: true,
+  hours: true,
+  weekdayHours: true,
+  closedWeekdays: true,
+  closedDates: true,
+  stepMinutes: true,
+  services: true,
+}
+
+/** A misspelled optional setting would otherwise be ignored, e.g. opening a closed day. */
+function assertKnownKeys(value: object, known: Record<string, true>, where: string): void {
+  const unknown = Object.keys(value).filter((key) => !Object.hasOwn(known, key))
+  if (unknown.length > 0) {
+    throw new Error(
+      `${where} に使えない設定名があります: ${unknown.map((key) => `"${key}"`).join(', ')}。使える設定名: ${Object.keys(known).join(', ')}`,
+    )
+  }
+}
+
 const toMinutes = (s: string) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3))
 const toClock = (n: number) =>
   [Math.floor(n / 60), n % 60].map((x) => String(x).padStart(2, '0')).join(':')
@@ -160,7 +188,9 @@ type NormalizedClinic = {
 }
 
 function normalizeConfig(input: unknown): NormalizedClinic {
-  if (!isRecord(input) || !isNonEmptyText(input.name) || Array.from(input.name).length > 120) {
+  if (!isRecord(input)) throw new Error('clinic.json の内容を確認してください。')
+  assertKnownKeys(input, CLINIC_KEYS, 'clinic.json')
+  if (!isNonEmptyText(input.name) || Array.from(input.name).length > 120) {
     throw new Error('clinic.json の name を確認してください。')
   }
   if (!isIntInRange(input.stepMinutes, 1, 1440)) {
