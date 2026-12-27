@@ -24,6 +24,8 @@ Browser / AI Agent (REST or MCP)
 
 - **AI エージェント対応の CSRF 設計**:
   - `public` モードではブラウザが自動付与する認証情報（Cookie / Basic 認証）を持たないため、非ブラウザクライアント（AI エージェント、MCP クライアント、`curl`）は `Origin` ヘッダなしでそのまま呼び出せます。ブラウザ由来の `Origin` ヘッダが存在する場合のみ同一オリジン（または `ALLOWED_ORIGINS`）を検証します。
+  - `ALLOWED_ORIGINS` に指定したオリジンには、公開の予約 API と `POST /api/mcp` に限って CORS を許可します。個人情報を返す `/api/admin/*` は対象外で、`Authorization` ヘッダも許可しないため、別サイトから管理者トークンは使えません。
+  - この制限はブラウザにだけ効きます。`curl` などからの呼び出しを防ぐものではありません。
   - `workshop` モードでは Basic 認証がブラウザに保持されるため、従来どおり同一 `Origin`＋カスタムヘッダ（`X-Clinic-Request: 1`）を必須とします。
 
 ## 3. API エンドポイント

@@ -66,9 +66,13 @@ npm run demo
 
 ## 既存サイトへの埋め込み・テーマ・ディープリンク
 
-- **`iframe` 埋め込み**: `ALLOWED_FRAME_ANCESTORS="https://your-clinic-site.example"` を設定すると、指定オリジンからの埋め込みのみ CSP `frame-ancestors` で許可されます（未設定時は既定で `DENY` / `'none'`）。`?embed=1` を付けるとヘッダー・フッターを隠したフォーム専用表示になります。
+- **`iframe` 埋め込み**: [cloudflare.config.ts](cloudflare.config.ts) の `ALLOWED_FRAME_ANCESTORS` に `https://your-clinic-site.example` を設定すると、指定オリジンからの埋め込みのみ CSP `frame-ancestors` で許可されます（未設定時は既定で `DENY` / `'none'`）。`?embed=1` を付けるとヘッダー・フッターを隠したフォーム専用表示になります。
   ```html
   <iframe src="https://booking.example/?embed=1" width="100%" height="780" style="border:0"></iframe>
+  ```
+- **自作の画面から予約 API を呼ぶ**: [cloudflare.config.ts](cloudflare.config.ts) の `ALLOWED_ORIGINS` に `https://your-clinic-site.example` のように指定すると、そのサイトのブラウザから公開の予約 API を直接呼べます（管理 API は対象外）。
+  ```js
+  const clinic = await fetch('https://booking.example/api/clinic').then((r) => r.json())
   ```
 - **ブランド色・フォントの変更**: [public/style.css](public/style.css) 冒頭の `:root` テーマ変数（`--brand`, `--brand-hover`, `--brand-soft`, `--paper`, `--ink`, `--font-serif` 等）を書き換えるだけで全体の配色を切り替えられます。
 - **URL ハッシュによるディープリンク**:
