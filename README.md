@@ -53,7 +53,7 @@ npm run demo
 | --- | --- | --- |
 | `name` | 店舗・院の表示名 | `"こもれび鍼灸院"` |
 | `timezone` | IANA タイムゾーン（例: `"Asia/Tokyo"`, `"America/New_York"`） | `"Asia/Tokyo"` |
-| `locale` / `currency` | 金額・日付のロケールと ISO 4217 通貨コード | `"ja-JP"` / `"JPY"` |
+| `locale` / `currency` | 金額・日付のロケールと ISO 4217 通貨コード（画面の文言は日本語） | `"ja-JP"` / `"JPY"` |
 | `bookingWindowDays` | 本日から何日先まで予約を受け付けるか（1〜90） | `14` |
 | `leadTimeMinutes` | 開始時刻の何分前まで予約を受け付けるか | `0` |
 | `requiredCustomerFields` | 予約時に必須とする項目（`"customerName"`＝お名前、`"customerContact"`＝メールまたは電話番号）。`[]` にするか省略すると匿名予約も受け付けます | `["customerName","customerContact"]` |
@@ -104,6 +104,6 @@ npm run format        # Biome による自動フォーマット
 - [4時間ハンズオン実習ガイド（教材モード向け）](docs/workshop.md)
 - [コントリビューション手順](CONTRIBUTING.md) ・ [セキュリティ報告](SECURITY.md) ・ [変更履歴](CHANGELOG.md) ・ [行動規範](CODE_OF_CONDUCT.md)
 
-> **本番運用時の注意**: 個人情報を扱う本番環境では、プライバシーポリシー・データ保持期間・バックアップ復元・メール/SMS 通知・必要に応じた Bot 対策（Cloudflare Turnstile 等）を自院の要件に合わせて整備した上で公開してください。
+> **本番運用時の注意**: 個人情報を扱う本番環境では、プライバシーポリシー・データ保持期間（[個人情報の削除手順](docs/release.md#6-個人情報の削除)）・バックアップ復元・メール/SMS 通知・必要に応じた Bot 対策（Cloudflare Turnstile 等）を自院の要件に合わせて整備した上で公開してください。
 
 [MIT License](LICENSE)
