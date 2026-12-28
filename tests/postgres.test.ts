@@ -214,6 +214,51 @@ test('準備時間のあるメニューは、予約者には施術の終了時�
   assert.deepEqual([cancelled.status, (cancelled.data as Booking).end], [200, '11:00'])
 })
 
+test('取消済みか開始時刻を過ぎた予約だけ、個人情報を削除できる', async (t) => {
+  const client = await apiClient(t)
+  const { services } = (await client.get('/api/clinic')).data as ClinicInfo
+  const customer = {
+    customerName: '予約 太郎',
+    customerContact: 'taro@example.com',
+    notes: '腰痛',
+  }
+  const book = async (time: string) => {
+    const [, , service] = services
+    const body = { date: '2027-02-01', time, serviceId: service?.id, quote: service?.quote }
+    return (await client.post('/api/bookings', { ...body, ...customer })).data as CreatedBooking
+  }
+  const [past, upcoming] = [await book('09:00'), await book('10:00')]
+  const erase = (id: string) => client.post('/api/admin/bookings/erase-customer', { id })
+  client.now = new Date('2027-02-01T09:05:00+09:00')
+
+  // これから来院する人の連絡先は、誤操作で失わないよう先にキャンセルを求める。
+  const refused = await erase(upcoming.id)
+  assert.deepEqual(
+    [refused.status, (refused.data as { code: string }).code],
+    [409, 'ACTIVE_BOOKING_ERASE_FORBIDDEN'],
+  )
+  await client.post('/api/admin/bookings/cancel', { id: upcoming.id })
+
+  for (const { id } of [past, upcoming, past]) {
+    const erased = await erase(id)
+    assert.equal(erased.status, 200)
+    assert.deepEqual(
+      Object.keys(customer).filter((field) => field in (erased.data as object)),
+      [],
+    )
+  }
+  assert.equal((await erase('00000000-0000-4000-8000-000000000000')).status, 404)
+
+  // 件数や売上の記録は残し、個人情報だけを DB から消す。
+  await client.pg.exec('reset role')
+  const { rows } = await client.pg.query(
+    'select service_name, price, customer_name, customer_contact, notes from public.clinic_bookings',
+  )
+  const anonymous = { customer_name: null, customer_contact: null, notes: null }
+  const record = { service_name: 'ポイント施術', price: 3800, ...anonymous }
+  assert.deepEqual(rows, [record, record])
+})
+
 test('予約が1,000件を超えても、満員の日を空きありと案内しない', async (t) => {
   const client = await apiClient(t, {
     ...config,
