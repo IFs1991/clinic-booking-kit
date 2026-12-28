@@ -558,3 +558,15 @@ test('ALLOWED_ORIGINS: 末尾のスラッシュや大文字は吸収し、不正
   // sandbox 付き iframe などは、どのサイトでも Origin: null を名乗れる。
   assert.ok(!(await allows('null', 'null')))
 })
+
+test('MCP: ストリームに対応しないので、GET と DELETE には 405 を返す', async () => {
+  for (const method of ['GET', 'DELETE']) {
+    const res = await handle(new Request(`${origin}/api/mcp`, { method }), publicEnv, {
+      send: offline,
+      now,
+    })
+    assert.equal(res.status, 405)
+    assert.equal(res.headers.get('Allow'), 'POST')
+    assert.equal(((await res.json()) as { code: string }).code, 'METHOD_NOT_ALLOWED')
+  }
+})
