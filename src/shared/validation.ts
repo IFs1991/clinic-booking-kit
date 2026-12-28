@@ -164,7 +164,8 @@ export function isAdminBooking(v: unknown): v is AdminBooking {
     (rec.customerName === undefined || typeof rec.customerName === 'string') &&
     (rec.customerContact === undefined || typeof rec.customerContact === 'string') &&
     (rec.notes === undefined || typeof rec.notes === 'string') &&
-    (rec.cancelledAt === undefined || typeof rec.cancelledAt === 'string')
+    (rec.cancelledAt === undefined || typeof rec.cancelledAt === 'string') &&
+    (rec.blockedUntil === undefined || isClock(rec.blockedUntil))
   )
 }
 

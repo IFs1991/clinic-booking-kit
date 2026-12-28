@@ -83,7 +83,11 @@ export function buildOpenApiSpec(origin: string, clinicName: string, timezone: s
           required: ['time', 'end', 'available'],
           properties: {
             time: { type: 'string', pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' },
-            end: { type: 'string', pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' },
+            end: {
+              type: 'string',
+              pattern: '^([01]\\d|2[0-3]):[0-5]\\d$',
+              description: 'When the treatment ends. Any bufferMinutes after it are not included.',
+            },
             available: { type: 'boolean' },
           },
         },
@@ -105,7 +109,10 @@ export function buildOpenApiSpec(origin: string, clinicName: string, timezone: s
             code: { type: 'string', pattern: '^[A-F0-9]{10}$' },
             date: { type: 'string', format: 'date' },
             time: { type: 'string' },
-            end: { type: 'string' },
+            end: {
+              type: 'string',
+              description: 'When the treatment ends. Any bufferMinutes after it are not included.',
+            },
             serviceId: { type: 'string' },
             serviceName: { type: 'string' },
             price: { type: 'integer' },
@@ -137,6 +144,10 @@ export function buildOpenApiSpec(origin: string, clinicName: string, timezone: s
                 customerContact: { type: 'string' },
                 notes: { type: 'string' },
                 cancelledAt: { type: 'string', format: 'date-time' },
+                blockedUntil: {
+                  type: 'string',
+                  description: 'End of the reserved time. Present only when a buffer follows end.',
+                },
               },
             },
           ],

@@ -568,7 +568,12 @@ async function showLedger(forDate: string, message = '', offset = 0) {
         cancel.onclick = () => cancelAdminBooking(b)
         row.append(cancel)
       }
-      const metaParts = [b.customerName, b.customerContact, b.notes].filter(Boolean)
+      const metaParts = [
+        b.blockedUntil && `準備時間 ${b.blockedUntil} まで`,
+        b.customerName,
+        b.customerContact,
+        b.notes,
+      ].filter(Boolean)
       if (metaParts.length > 0) {
         row.append(tag('div', metaParts.join('  /  '), 'meta'))
       }
