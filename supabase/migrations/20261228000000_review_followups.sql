@@ -128,7 +128,7 @@ grant execute on function public.clinic_bookings_page(uuid,date,boolean,integer,
 -- The result columns change below, so these functions are recreated instead of replaced.
 -- p_service_end_time is optional: the previous Worker does not send it.
 drop function if exists public.clinic_create_booking(uuid,date,time,time,text,text,integer,text,text,text,text,text);
-create function public.clinic_create_booking(
+create or replace function public.clinic_create_booking(
   p_workspace uuid,
   p_date date,
   p_start_time time,
