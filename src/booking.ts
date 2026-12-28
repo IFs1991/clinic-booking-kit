@@ -1,4 +1,5 @@
 import { BookingError } from './errors.ts'
+import { getZonedParts, zonedToUtcMs } from './shared/time.ts'
 import type {
   Booking,
   BusySlot,
@@ -119,56 +120,6 @@ function isValidLocale(locale: string): boolean {
   } catch {
     return false
   }
-}
-
-// Constructing Intl.DateTimeFormat dominates CPU time, so keep one per configured time zone.
-const zonedFormatters = new Map<string, Intl.DateTimeFormat>()
-
-function zonedFormatter(timeZone: string): Intl.DateTimeFormat {
-  let formatter = zonedFormatters.get(timeZone)
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat('en-CA', {
-      timeZone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hourCycle: 'h23',
-    })
-    zonedFormatters.set(timeZone, formatter)
-  }
-  return formatter
-}
-
-function getZonedParts(instant: Date, timeZone: string) {
-  const map: Record<string, string> = {}
-  for (const part of zonedFormatter(timeZone).formatToParts(instant)) {
-    if (part.type !== 'literal') map[part.type] = part.value
-  }
-  const hour = map.hour === '24' ? '00' : (map.hour ?? '00')
-  return {
-    year: Number(map.year),
-    month: Number(map.month),
-    day: Number(map.day),
-    date: `${map.year}-${map.month}-${map.day}`,
-    hour,
-    minute: map.minute ?? '00',
-    second: map.second ?? '00',
-  }
-}
-
-function zonedToUtcMs(date: string, time: string, timeZone: string): number {
-  const guess = Date.parse(`${date}T${time}:00Z`)
-  const asUtc = (ms: number) => {
-    const p = getZonedParts(new Date(ms), timeZone)
-    return Date.parse(`${p.date}T${p.hour}:${p.minute}:${p.second}Z`)
-  }
-  const offset1 = asUtc(guess) - guess
-  const candidate = guess - offset1
-  const offset2 = asUtc(candidate) - candidate
-  return guess - offset2
 }
 
 function addCalendarDays(date: string, offsetDays: number): string {
