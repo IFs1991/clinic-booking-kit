@@ -383,3 +383,97 @@ end;
 $$;
 revoke all on function public.clinic_cancel_by_token(uuid,text,date,time) from public, anon, authenticated, service_role;
 grant execute on function public.clinic_cancel_by_token(uuid,text,date,time) to service_role;
+
+-- 3. Erase customer data while keeping the anonymous booking record (time, service, price).
+--    Allowed once a booking is cancelled or has started: exactly when it can no longer be cancelled.
+create or replace function public.clinic_erase_customer(
+  p_workspace uuid,
+  p_id uuid,
+  p_min_date date default null,
+  p_min_time time default null
+)
+returns table (
+  id uuid,
+  workspace_id uuid,
+  code text,
+  date date,
+  start_time time(0),
+  end_time time(0),
+  service_id text,
+  service_name text,
+  price integer,
+  status text,
+  customer_name text,
+  customer_contact text,
+  notes text,
+  created_at timestamptz,
+  cancelled_at timestamptz,
+  service_end_time time(0)
+)
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_row public.clinic_bookings%rowtype;
+begin
+  if p_workspace is null or p_workspace = '00000000-0000-0000-0000-000000000000' then
+    raise exception 'Invalid workspace' using errcode = '22023';
+  end if;
+
+  select b.* into v_row
+  from public.clinic_bookings b
+  where b.workspace_id = p_workspace and b.id = p_id
+  for update;
+
+  if not found then
+    return;
+  end if;
+
+  -- Without the current time, treat a booked row as upcoming.
+  if v_row.status = 'booked' and not coalesce(
+    v_row.date < p_min_date or (v_row.date = p_min_date and v_row.start_time < p_min_time::time(0)),
+    false
+  ) then
+    raise exception 'Active booking still needs its customer data' using errcode = 'P0006';
+  end if;
+
+  return query
+    update public.clinic_bookings b
+    set customer_name = null, customer_contact = null, notes = null
+    where b.id = v_row.id
+    returning
+      b.id, b.workspace_id, b.code, b.date, b.start_time, b.end_time,
+      b.service_id, b.service_name, b.price, b.status,
+      b.customer_name, b.customer_contact, b.notes, b.created_at, b.cancelled_at,
+      b.service_end_time;
+end;
+$$;
+revoke all on function public.clinic_erase_customer(uuid,uuid,date,time) from public, anon, authenticated, service_role;
+grant execute on function public.clinic_erase_customer(uuid,uuid,date,time) to service_role;
+
+-- Retention: erase customer data from every booking before a date. Returns how many were erased.
+-- Only the database owner may run it (e.g. from the Supabase SQL Editor), never the Worker.
+create or replace function public.clinic_erase_customers_before(p_workspace uuid, p_before date)
+returns integer
+language plpgsql set search_path = ''
+as $$
+declare
+  v_erased integer;
+begin
+  if p_workspace is null or p_workspace = '00000000-0000-0000-0000-000000000000' then
+    raise exception 'Invalid workspace' using errcode = '22023';
+  end if;
+  -- current_date is UTC, so stay a day behind it to keep upcoming bookings in any time zone.
+  if p_before is null or p_before >= current_date then
+    raise exception 'p_before must be earlier than today' using errcode = '22023';
+  end if;
+
+  update public.clinic_bookings b
+  set customer_name = null, customer_contact = null, notes = null
+  where b.workspace_id = p_workspace
+    and b.date < p_before
+    and (b.customer_name is not null or b.customer_contact is not null or b.notes is not null);
+  get diagnostics v_erased = row_count;
+  return v_erased;
+end;
+$$;
+revoke all on function public.clinic_erase_customers_before(uuid,date) from public, anon, authenticated, service_role;

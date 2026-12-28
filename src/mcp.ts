@@ -30,6 +30,7 @@ export type BookingServiceActions = {
     activeOnly?: unknown,
   ): Promise<LedgerPage>
   adminCancelBooking(id: unknown): Promise<AdminBooking>
+  adminEraseCustomer(id: unknown): Promise<AdminBooking>
 }
 
 export type McpRateCheck = (kind: 'read' | 'write') => Promise<void>
@@ -199,9 +200,33 @@ const ADMIN_TOOLS: ToolDefinition[] = [
       },
     },
   },
+  {
+    name: 'admin_erase_customer',
+    description:
+      'Permanently erase the customer name, contact, and notes of a cancelled or already started booking (requires admin Authorization: Bearer token). Cannot be undone; confirm with the user first.',
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    inputSchema: {
+      type: 'object',
+      required: ['id'],
+      additionalProperties: false,
+      properties: {
+        id: { type: 'string', description: 'Booking UUID.' },
+      },
+    },
+  },
 ]
 
-const WRITE_TOOLS = new Set(['create_booking', 'cancel_booking', 'admin_cancel_booking'])
+const WRITE_TOOLS = new Set([
+  'create_booking',
+  'cancel_booking',
+  'admin_cancel_booking',
+  'admin_erase_customer',
+])
 
 function rpcResult(id: string | number | null, result: unknown) {
   return { jsonrpc: '2.0', id, result }
@@ -349,6 +374,12 @@ export async function handleMcpPayload(
           case 'admin_cancel_booking': {
             requireAdmin(auth)
             const booking = await actions.adminCancelBooking(args.id)
+            return { status: 200, body: rpcResult(id, toolSuccess({ booking })) }
+          }
+
+          case 'admin_erase_customer': {
+            requireAdmin(auth)
+            const booking = await actions.adminEraseCustomer(args.id)
             return { status: 200, body: rpcResult(id, toolSuccess({ booking })) }
           }
 

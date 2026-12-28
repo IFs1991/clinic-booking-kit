@@ -17,6 +17,7 @@ const ERROR_CODES = [
   'BOOKING_CUTOFF',
   'PAST_BOOKING_CANCEL_FORBIDDEN',
   'ALREADY_CANCELLED',
+  'ACTIVE_BOOKING_ERASE_FORBIDDEN',
   'IDEMPOTENCY_CONFLICT',
   'RATE_LIMITED',
   'INTERNAL_ERROR',
@@ -411,6 +412,38 @@ export function buildOpenApiSpec(origin: string, clinicName: string, timezone: s
           },
         },
       },
+      '/api/admin/bookings/erase-customer': {
+        post: {
+          operationId: 'adminEraseCustomer',
+          summary:
+            'Permanently erase the customer name, contact, and notes of a cancelled or already started booking (admin only)',
+          security: [{ AdminBearerAuth: [] }],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['id'],
+                  additionalProperties: false,
+                  properties: { id: { type: 'string', format: 'uuid' } },
+                },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description: 'Customer data erased. The anonymous booking record remains.',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/AdminBooking' } },
+              },
+            },
+            '401': { description: 'Unauthorized' },
+            '404': { description: 'Booking not found' },
+            '409': { description: 'ACTIVE_BOOKING_ERASE_FORBIDDEN' },
+          },
+        },
+      },
       '/api/mcp': {
         post: {
           operationId: 'mcpRpc',
@@ -457,7 +490,7 @@ export function buildLlmsTxt(
     '- `RATE_LIMITED` (429): Respect `Retry-After` header before retrying.',
     '',
     '## Admin Operations',
-    '- Pass `Authorization: Bearer <ADMIN_API_TOKEN>` on `/api/admin/bookings`, `/api/admin/bookings/cancel`, or `/api/mcp` to unlock `admin_list_bookings` and `admin_cancel_booking`.',
+    '- Pass `Authorization: Bearer <ADMIN_API_TOKEN>` on `/api/admin/bookings`, `/api/admin/bookings/cancel`, `/api/admin/bookings/erase-customer`, or `/api/mcp` to unlock `admin_list_bookings`, `admin_cancel_booking`, and `admin_erase_customer`.',
     '',
   ].join('\n')
 }

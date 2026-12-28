@@ -45,6 +45,11 @@ type RpcParams = {
     p_min_date: string | null
     p_min_time: string | null
   }
+  clinic_erase_customer: {
+    p_id: string
+    p_min_date: string | null
+    p_min_time: string | null
+  }
   clinic_cancel_by_token: {
     p_cancel_token_hash: string
     p_min_date: string | null
@@ -159,6 +164,9 @@ function toBusySlot(row: unknown): BusySlot {
   }
 }
 
+/** Current date and time in the clinic's time zone. */
+type ZonedNow = { date: string; time: string }
+
 export type CreateBookingOptions = {
   customerName?: string
   customerContact?: string
@@ -238,6 +246,13 @@ export function supabase(env: SupabaseKeys, workspace: string, send: Send = fetc
           'PAST_BOOKING_CANCEL_FORBIDDEN',
         )
       }
+      if (pgCode === 'P0006') {
+        throw new BookingError(
+          409,
+          'これからの予約の個人情報は削除できません。先に予約をキャンセルしてください。',
+          'ACTIVE_BOOKING_ERASE_FORBIDDEN',
+        )
+      }
       logError('supabase.rpc_error', {
         operation,
         httpStatus: response.status,
@@ -251,6 +266,37 @@ export function supabase(env: SupabaseKeys, workspace: string, send: Send = fetc
       throw unavailable()
     }
     return raw
+  }
+
+  /** Changes one booking and confirms that the returned row really shows the change. */
+  async function changeById(
+    operation: 'clinic_cancel_booking' | 'clinic_erase_customer',
+    id: string,
+    minNow: ZonedNow | undefined,
+    isChanged: (booking: AdminBooking) => boolean,
+  ): Promise<AdminBooking> {
+    if (!isUuid(id)) {
+      throw new BookingError(400, '予約IDを確認してください。', 'VALIDATION_ERROR')
+    }
+    const raw = await rpc(operation, {
+      p_id: id,
+      p_min_date: minNow?.date ?? null,
+      p_min_time: minNow?.time ?? null,
+    })
+    if (raw.length > 1) {
+      logError('supabase.invalid_response', { operation, reason: 'multiple_rows' })
+      throw unavailable()
+    }
+    const [first] = raw
+    if (!first) {
+      throw new BookingError(404, '対象の予約が見つかりません。', 'NOT_FOUND')
+    }
+    const booking = toAdminBooking(first, workspace)
+    if (booking.id.toLowerCase() !== id.toLowerCase() || !isChanged(booking)) {
+      logError('supabase.invalid_response', { operation, reason: 'change_mismatch' })
+      throw unavailable()
+    }
+    return booking
   }
 
   return {
@@ -386,41 +432,20 @@ export function supabase(env: SupabaseKeys, workspace: string, send: Send = fetc
       return { booking, replayed: first.replayed }
     },
 
-    async cancelById(id: string, minNow?: { date: string; time: string }): Promise<AdminBooking> {
-      if (!isUuid(id)) {
-        throw new BookingError(400, '予約IDを確認してください。', 'VALIDATION_ERROR')
-      }
-      const raw = await rpc('clinic_cancel_booking', {
-        p_id: id,
-        p_min_date: minNow?.date ?? null,
-        p_min_time: minNow?.time ?? null,
-      })
-      if (raw.length > 1) {
-        logError('supabase.invalid_response', {
-          operation: 'clinic_cancel_booking',
-          reason: 'multiple_rows',
-        })
-        throw unavailable()
-      }
-      const [first] = raw
-      if (!first) {
-        throw new BookingError(404, '対象の予約が見つかりません。', 'NOT_FOUND')
-      }
-      const booking = toAdminBooking(first, workspace)
-      if (booking.id.toLowerCase() !== id.toLowerCase() || booking.status !== 'cancelled') {
-        logError('supabase.invalid_response', {
-          operation: 'clinic_cancel_booking',
-          reason: 'cancel_mismatch',
-        })
-        throw unavailable()
-      }
-      return booking
+    cancelById(id: string, minNow?: ZonedNow): Promise<AdminBooking> {
+      return changeById('clinic_cancel_booking', id, minNow, (b) => b.status === 'cancelled')
     },
 
-    async cancelByToken(
-      cancelTokenHash: string,
-      minNow?: { date: string; time: string },
-    ): Promise<Booking> {
+    eraseCustomer(id: string, minNow?: ZonedNow): Promise<AdminBooking> {
+      return changeById(
+        'clinic_erase_customer',
+        id,
+        minNow,
+        (b) => !b.customerName && !b.customerContact && !b.notes,
+      )
+    },
+
+    async cancelByToken(cancelTokenHash: string, minNow?: ZonedNow): Promise<Booking> {
       const raw = await rpc('clinic_cancel_by_token', {
         p_cancel_token_hash: cancelTokenHash,
         p_min_date: minNow?.date ?? null,

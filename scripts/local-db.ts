@@ -27,7 +27,7 @@ export async function createDatabase() {
 // Supabase silently drops rows beyond `max_rows` (supabase/config.toml), so do the same here.
 const MAX_ROWS = 1000
 
-const MAPPED_PG_CODES = new Set(['23P01', 'P0003', 'P0004', 'P0005'])
+const MAPPED_PG_CODES = new Set(['23P01', 'P0003', 'P0004', 'P0005', 'P0006'])
 
 export function localRpc(pg: PGlite): Send {
   return async (url, init) => {
@@ -102,6 +102,13 @@ export function localRpc(pg: PGlite): Send {
         '/rest/v1/rpc/clinic_cancel_booking',
         [
           'select row_to_json(r) as item from public.clinic_cancel_booking($1,$2,$3,$4) r',
+          [p.p_workspace, p.p_id, p.p_min_date ?? null, p.p_min_time ?? null],
+        ],
+      ],
+      [
+        '/rest/v1/rpc/clinic_erase_customer',
+        [
+          'select row_to_json(r) as item from public.clinic_erase_customer($1,$2,$3,$4) r',
           [p.p_workspace, p.p_id, p.p_min_date ?? null, p.p_min_time ?? null],
         ],
       ],
