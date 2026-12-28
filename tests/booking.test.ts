@@ -53,8 +53,7 @@ test('確認後に料金・所要時間・名前・バッファが変わるか�
     const booking = next.prepare(monday, '10:00', 'first', quoteFor('first', next))
     assert.equal(booking.price, updated.price)
     assert.equal(booking.serviceName, updated.name)
-    const expectedEnd = updated.minutes === 75 || updated.bufferMinutes === 15 ? '11:15' : '11:00'
-    assert.equal(booking.end, expectedEnd)
+    assert.equal(booking.end, updated.minutes === 75 ? '11:15' : '11:00')
   }
   const removed = scheduleFor({ ...config, services: config.services.slice(1) }, clock)
   assert.throws(
@@ -249,6 +248,24 @@ test('異なるメニューでも重なる枠を隠す。隣接・取消済み�
   assert.equal(available('11:00', 'short'), true)
   assert.equal(available('10:00', 'short', { ...existing, status: 'cancelled' }), true)
   assert.equal(available('10:00', 'short', { ...existing, date: '2027-02-02' }), true)
+})
+
+test('施術後の準備時間は枠として確保するが、予約者に見せる終了時刻には含めない', () => {
+  const services = [{ ...config.services[0], bufferMinutes: 15 }]
+  const next = scheduleFor({ ...config, services }, clock)
+  const slots = next.slots(monday, 'first', [{ date: monday, time: '10:00', end: '11:15' }])
+  // 60分の施術なので 11:00 終了。準備の15分は、前後の予約を入れられないことにだけ表れる。
+  assert.deepEqual(slots[0], { time: '09:00', end: '10:00', available: false })
+  assert.equal(slots.find((s) => s.time === '11:00')?.available, false)
+  // 11:00〜12:00 の施術は準備が昼休みにかかるため、選択肢に出さない。
+  assert.equal(
+    slots.find((s) => s.end === '12:00'),
+    undefined,
+  )
+
+  const booking = next.prepare(monday, '10:00', 'first', quoteFor('first', next))
+  assert.equal(booking.end, '11:00')
+  assert.equal(booking.blockedUntil, '11:15')
 })
 
 test('メニューを短縮しても既存の予約は元の終了時刻まで枠を確保する', () => {
