@@ -58,6 +58,7 @@ test('MCP エンドポイントで公開予約フロー・冪等リトライ・�
   const adminNames = adminList.result?.tools?.map((tool) => tool.name) ?? []
   assert.ok(adminNames.includes('admin_list_bookings'))
   assert.ok(adminNames.includes('admin_cancel_booking'))
+  assert.ok(adminNames.includes('admin_erase_customer'))
 
   // Unauthorized admin tool call returns structured isError
   const denied = await rpc('tools/call', {
@@ -159,6 +160,16 @@ test('MCP エンドポイントで公開予約フロー・冪等リトライ・�
     arguments: { cancelToken: createdData.booking.cancelToken },
   })
   assert.ok(!cancelled.result?.isError)
+
+  // Erasing customer data needs the admin token, and then works on the cancelled booking
+  const erase = { name: 'admin_erase_customer', arguments: { id: createdData.booking.id } }
+  const eraseDenied = await rpc('tools/call', erase)
+  assert.equal(eraseDenied.result?.structuredContent?.code, 'UNAUTHORIZED')
+  const erased = await rpc('tools/call', erase, true)
+  assert.equal(erased.result?.isError, undefined)
+  const erasedBooking = erased.result?.structuredContent?.booking as Record<string, unknown>
+  assert.equal(erasedBooking.id, createdData.booking.id)
+  assert.equal(erasedBooking.customerName, undefined)
 
   const rebooked = await rpc('tools/call', {
     name: 'create_booking',

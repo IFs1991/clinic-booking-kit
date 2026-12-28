@@ -41,6 +41,7 @@ Browser / AI Agent (REST or MCP)
 | セルフキャンセル | `POST /api/bookings/cancel` | Public (`cancelToken`) | トークン照合で未来の予約をキャンセル |
 | 管理台帳 | `GET /api/admin/bookings?date=YYYY-MM-DD&limit=50&offset=0` | Admin (`Bearer`) | 顧客情報・キャンセル履歴を含むページネーション付き台帳 |
 | 管理キャンセル | `POST /api/admin/bookings/cancel` | Admin (`Bearer`) | 予約 UUID 指定で未来の予約をキャンセル |
+| 個人情報の削除 | `POST /api/admin/bookings/erase-customer` | Admin (`Bearer`) | キャンセル済みか開始時刻を過ぎた予約から、お名前・ご連絡先・メモを削除 |
 | MCP | `POST /api/mcp` | Public / Admin (`Bearer`) | ステートレス MCP JSON-RPC 2.0 ツール実行 |
 
 ## 4. データ整合性・二重予約防止・冪等性
@@ -50,6 +51,7 @@ Browser / AI Agent (REST or MCP)
    - 確定済み予約には時点スナップショット（`service_name`, `price`, `start_time`, `end_time`）を保存するため、後からメニュー改定しても過去予約は壊れません。
 2. **施術後バッファ（`bufferMinutes`）**:
    - `bufferMinutes > 0` を設定したメニューは、`[start_time, start_time + minutes + bufferMinutes)` を予約区間として PostgreSQL の排他制約で一体確保します。
+   - 予約者に見せる終了時刻（`end`）は施術の終わりです。確保した枠の終わりは、管理台帳の `blockedUntil` でだけ返します。DB では `end_time` が枠の終わり、`service_end_time` が施術の終わりです。
 3. **二重予約の最終防御（GiST + Advisory Lock）**:
    - `clinic_no_overlap` GiST 排他制約が同一 `workspace_id` かつ `status = 'booked'` の `[start_time, end_time)` 重複を SQLSTATE `23P01` で拒否し、Worker が `409 SLOT_CONFLICT` に変換します。
    - 挿入前に `pg_advisory_xact_lock(hashtextextended(p_workspace::text, p_date - date '2000-01-01'))` で同一台帳・同日の書き込みを直列化し、GiST 同時挿入デッドロックを回避します。
@@ -62,12 +64,17 @@ Browser / AI Agent (REST or MCP)
    - `clinic_cancel_booking` / `clinic_cancel_by_token` はクリニックのタイムゾーン上の現在時刻より前の予約に対するキャンセルを `409 PAST_BOOKING_CANCEL_FORBIDDEN` で拒否し、実績履歴を保護します。
 6. **データベース権限と PII 分離**:
    - `public.clinic_bookings` は RLS 有効化＋全ロール（`service_role` 含む）のテーブル直接権限を剥奪し、`SECURITY DEFINER SET search_path = ''` の RPC 関数経由のみで操作します。
-   - 公開空き確認用 `clinic_busy_range` は `(date, start_time, end_time)` のみを返し、顧客名・連絡先・メモ・トークンハッシュは DB の外に出ません。
+   - 公開空き確認用 `clinic_busy_slots` は `(date, start_time, end_time)` のみを返し、顧客名・連絡先・メモ・トークンハッシュは DB の外に出ません。Supabase の行数上限（`max_rows`）で予約が欠けないよう、件数と一覧を1行の JSON で返します。
    - `cancelToken` は SHA-256 ハッシュのみを保存し、平文トークンは作成時の応答と、同じ UUID キーによる再送の応答でのみ返します。
 
 7. **匿名予約の制限（`requiredCustomerFields`）**:
    - `clinic.json` で指定した項目（`customerName` / `customerContact`）が空の予約は、REST・MCP とも DB に書き込む前に `400 VALIDATION_ERROR` で拒否します。
    - 確認するのは入力の有無だけです。連絡先が実在するか、本人のものかは検証しないため、でたらめな値を使った大量予約は防げません。不特定多数に公開する場合は、`WRITE_LIMIT` の調整に加え、Cloudflare Turnstile や WAF などの対策を検討してください。
+
+8. **個人情報の削除（`clinic_erase_customer`）**:
+   - お名前・ご連絡先・メモだけを消し、日時・メニュー・料金の記録は残します。元には戻せません。
+   - これからの予約は `409 ACTIVE_BOOKING_ERASE_FORBIDDEN` で拒否します。連絡先を誤って失わないよう、先にキャンセルが必要です。
+   - 期間を指定した一括削除 `clinic_erase_customers_before` は DB の所有者専用です。Worker（`service_role`）からは実行できません。
 
 ## 5. 可観測性と非同期 Webhook
 

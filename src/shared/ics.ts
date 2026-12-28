@@ -1,3 +1,4 @@
+import { zonedToUtcMs } from './time.ts'
 import type { CreatedBooking } from './types.ts'
 
 function escapeIcsText(value: string): string {
@@ -8,19 +9,28 @@ function escapeIcsText(value: string): string {
     .replace(/\r?\n/g, '\\n')
 }
 
-function toCompactDate(isoDate: string): string {
-  return isoDate.replace(/-/g, '')
-}
-
-function toCompactTime(clock: string): string {
-  return `${clock.replace(':', '')}00`
-}
-
 function toUtcStamp(instant: Date): string {
   return instant
     .toISOString()
     .replace(/[-:]/g, '')
     .replace(/\.\d{3}Z$/, 'Z')
+}
+
+/** RFC 5545 folds lines at 75 octets, and a continuation line starts with a space. */
+function foldLine(line: string): string {
+  const encoder = new TextEncoder()
+  let folded = ''
+  let octets = 0
+  for (const char of line) {
+    const size = encoder.encode(char).length
+    if (octets + size > 75) {
+      folded += '\r\n '
+      octets = 1
+    }
+    folded += char
+    octets += size
+  }
+  return folded
 }
 
 export type ReceiptFormatInput = {
@@ -56,14 +66,13 @@ export function buildReceiptText(input: ReceiptFormatInput): string {
 }
 
 /**
- * Generates an RFC 5545 compliant .ics calendar event string (zero dependencies).
+ * Generates an RFC 5545 .ics calendar event (zero dependencies). Times are in UTC, which needs
+ * no VTIMEZONE definition; calendar apps show them in the reader's own time zone.
  */
 export function buildIcsEvent(input: ReceiptFormatInput): string {
   const { clinicName, timezone, booking, formattedPrice, cancelUrl } = input
   const stamp = toUtcStamp(input.now ?? new Date())
-  const datePart = toCompactDate(booking.date)
-  const startPart = toCompactTime(booking.time)
-  const endPart = toCompactTime(booking.end)
+  const utc = (clock: string) => toUtcStamp(new Date(zonedToUtcMs(booking.date, clock, timezone)))
 
   const descLines = [
     `予約番号: #${booking.code}`,
@@ -82,12 +91,14 @@ export function buildIcsEvent(input: ReceiptFormatInput): string {
     'BEGIN:VEVENT',
     `UID:${booking.id}@clinic-booking-kit`,
     `DTSTAMP:${stamp}`,
-    `DTSTART;TZID=${timezone}:${datePart}T${startPart}`,
-    `DTEND;TZID=${timezone}:${datePart}T${endPart}`,
+    `DTSTART:${utc(booking.time)}`,
+    `DTEND:${utc(booking.end)}`,
     `SUMMARY:${escapeIcsText(summary)}`,
     `DESCRIPTION:${escapeIcsText(descLines.join('\n'))}`,
     'END:VEVENT',
     'END:VCALENDAR',
     '',
-  ].join('\r\n')
+  ]
+    .map(foldLine)
+    .join('\r\n')
 }

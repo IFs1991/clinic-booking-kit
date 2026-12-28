@@ -20,15 +20,20 @@ begin
       'public.clinic_list(uuid,date,boolean)'::regprocedure,
       'public.clinic_cancel(uuid,uuid)'::regprocedure,
       'public.clinic_busy_range(uuid,date,date)'::regprocedure,
+      'public.clinic_busy_slots(uuid,date,date)'::regprocedure,
       'public.clinic_bookings_page(uuid,date,boolean,integer,integer)'::regprocedure,
-      'public.clinic_create_booking(uuid,date,time,time,text,text,integer,text,text,text,text,text)'::regprocedure,
+      'public.clinic_create_booking(uuid,date,time,time,text,text,integer,text,text,text,text,text,time)'::regprocedure,
       'public.clinic_cancel_booking(uuid,uuid,date,time)'::regprocedure,
-      'public.clinic_cancel_by_token(uuid,text,date,time)'::regprocedure
+      'public.clinic_cancel_by_token(uuid,text,date,time)'::regprocedure,
+      'public.clinic_erase_customer(uuid,uuid,date,time)'::regprocedure
     ] loop
       if has_function_privilege(client_role, rpc, 'EXECUTE') <> (client_role = 'service_role') then
         raise exception '% の % に対する実行権限が不正です', client_role, rpc;
       end if;
     end loop;
+    if has_function_privilege(client_role, 'public.clinic_erase_customers_before(uuid,date)', 'EXECUTE') then
+      raise exception '% から個人情報を一括削除できます', client_role;
+    end if;
   end loop;
 end
 $test$;
@@ -69,6 +74,11 @@ begin
     begin
       perform * from public.clinic_busy_range(invalid_id, day1, day1);
       raise exception '無効なワークスペースで空き範囲を取得できました';
+    exception when invalid_parameter_value then null;
+    end;
+    begin
+      perform * from public.clinic_busy_slots(invalid_id, day1, day1);
+      raise exception '無効なワークスペースで予約済みの時間帯を取得できました';
     exception when invalid_parameter_value then null;
     end;
   end loop;
@@ -139,6 +149,21 @@ begin
   exception when invalid_parameter_value then null;
   end;
 
+  -- clinic_busy_slots returns the same rows as one PII-free JSON array, so max_rows never truncates it
+  select total_count, slots into strict page_total, page_items
+    from public.clinic_busy_slots(a, day1, day1 + 2);
+  if page_total <> 4 or page_items <> (
+    select jsonb_agg(to_jsonb(r) order by r.date, r.start_time)
+    from public.clinic_busy_range(a, day1, day1 + 2) r
+  ) then
+    raise exception 'clinic_busy_slots の結果が不正です';
+  end if;
+  begin
+    perform * from public.clinic_busy_slots(a, day1, day1 + 91);
+    raise exception '90日超のレンジで予約済みの時間帯を取得できました';
+  exception when invalid_parameter_value then null;
+  end;
+
   -- Paginated ledger returns exact total count and omits cancel_token_hash
   select total_count, bookings into strict page_total, page_items
     from public.clinic_bookings_page(a, day1 + 2, false, 10, 0);
@@ -173,6 +198,37 @@ begin
     a, day1 + 2, '14:00', '15:00', 'first', '初めての方', 7500,
     null, null, null, null, null
   );
+end
+$test$;
+
+-- 保存期間を過ぎた個人情報の一括削除は、DB の所有者だけが実行する。
+reset role;
+do $test$
+declare
+  a constant uuid := '11111111-1111-4111-8111-111111111111';
+  b constant uuid := '22222222-2222-4222-8222-222222222222';
+  remaining text[];
+begin
+  insert into public.clinic_bookings
+    (workspace_id, date, start_time, end_time, service_id, service_name, price, customer_name)
+  values
+    (a, current_date - 400, '10:00', '10:30', 'short', 'ポイント施術', 3800, 'a-old'),
+    (a, current_date - 366, '10:00', '10:30', 'short', 'ポイント施術', 3800, null),
+    (a, current_date - 365, '10:00', '10:30', 'short', 'ポイント施術', 3800, 'a-kept'),
+    (b, current_date - 400, '10:00', '10:30', 'short', 'ポイント施術', 3800, 'b-other');
+  if public.clinic_erase_customers_before(a, current_date - 365) <> 1 then
+    raise exception '一括削除の件数が不正です';
+  end if;
+  select array_agg(customer_name order by customer_name) into remaining
+    from public.clinic_bookings where date < current_date and customer_name is not null;
+  if remaining is distinct from array['a-kept', 'b-other'] then
+    raise exception '一括削除の対象が不正です %', remaining;
+  end if;
+  begin
+    perform public.clinic_erase_customers_before(a, current_date);
+    raise exception '今日以降の予約まで一括削除の対象にできました';
+  exception when invalid_parameter_value then null;
+  end;
 end
 $test$;
 

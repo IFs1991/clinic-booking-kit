@@ -24,7 +24,10 @@ export async function createDatabase() {
   }
 }
 
-const MAPPED_PG_CODES = new Set(['23P01', 'P0003', 'P0004', 'P0005'])
+// Supabase silently drops rows beyond `max_rows` (supabase/config.toml), so do the same here.
+const MAX_ROWS = 1000
+
+const MAPPED_PG_CODES = new Set(['23P01', 'P0003', 'P0004', 'P0005', 'P0006'])
 
 export function localRpc(pg: PGlite): Send {
   return async (url, init) => {
@@ -61,9 +64,9 @@ export function localRpc(pg: PGlite): Send {
         ],
       ],
       [
-        '/rest/v1/rpc/clinic_busy_range',
+        '/rest/v1/rpc/clinic_busy_slots',
         [
-          'select row_to_json(r) as item from public.clinic_busy_range($1,$2,$3) r',
+          'select row_to_json(r) as item from public.clinic_busy_slots($1,$2,$3) r',
           [p.p_workspace, p.p_from, p.p_to],
         ],
       ],
@@ -77,7 +80,7 @@ export function localRpc(pg: PGlite): Send {
       [
         '/rest/v1/rpc/clinic_create_booking',
         [
-          'select row_to_json(r) as item from public.clinic_create_booking($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) r',
+          'select row_to_json(r) as item from public.clinic_create_booking($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) r',
           [
             p.p_workspace,
             p.p_date,
@@ -91,6 +94,7 @@ export function localRpc(pg: PGlite): Send {
             p.p_notes ?? null,
             p.p_cancel_token_hash ?? null,
             p.p_idempotency_key ?? null,
+            p.p_service_end_time ?? null,
           ],
         ],
       ],
@@ -98,6 +102,13 @@ export function localRpc(pg: PGlite): Send {
         '/rest/v1/rpc/clinic_cancel_booking',
         [
           'select row_to_json(r) as item from public.clinic_cancel_booking($1,$2,$3,$4) r',
+          [p.p_workspace, p.p_id, p.p_min_date ?? null, p.p_min_time ?? null],
+        ],
+      ],
+      [
+        '/rest/v1/rpc/clinic_erase_customer',
+        [
+          'select row_to_json(r) as item from public.clinic_erase_customer($1,$2,$3,$4) r',
           [p.p_workspace, p.p_id, p.p_min_date ?? null, p.p_min_time ?? null],
         ],
       ],
@@ -114,7 +125,7 @@ export function localRpc(pg: PGlite): Send {
     try {
       const { rows } = await pg.query<{ item: unknown }>(...operation)
       return Response.json(
-        rows.map((row) => row.item),
+        rows.slice(0, MAX_ROWS).map((row) => row.item),
         { headers: { 'Content-Range': `*/${rows.length}` } },
       )
     } catch (error) {

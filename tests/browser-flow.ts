@@ -138,6 +138,17 @@ async function run() {
   const confirmCancel = await waitFor('#modal[open] #apply:enabled', 'キャンセルを確定')
   confirmCancel.click()
   await waitFor('#bookings .cancelled', '取消済み')
+
+  // 6. A cancelled booking no longer needs the customer's details, so staff can erase them
+  const eraseBtn = await waitFor('#bookings .cancelled button', '個人情報を削除')
+  eraseBtn.click()
+  await waitFor('#modal[open] #details', '元に戻せません')
+  const confirmErase = await waitFor('#modal[open] #apply:enabled', '削除を確定')
+  confirmErase.click()
+  await waitFor('#notice', '個人情報を削除しました')
+  const erasedRow = await waitFor('#bookings .cancelled', '取消済み')
+  if (erasedRow.textContent?.includes('ブラウザ テスト')) throw new Error('氏名が残っています')
+  if (erasedRow.querySelector('button')) throw new Error('削除後もボタンが残っています')
   await waitFor('#count', '予約中 0件')
 }
 

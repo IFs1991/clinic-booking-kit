@@ -9,7 +9,7 @@ Read this file before modifying code or migrations.
 | Path | Responsibility |
 | --- | --- |
 | `clinic.json` / `clinic.schema.json` | Clinic hours, timezone, currency, booking window, lead time, holidays (`closedDates`), per-weekday overrides (`weekdayHours`), and bookable services (`minutes`, `bufferMinutes`, `price`). |
-| `src/shared/types.ts`, `validation.ts`, `ics.ts` | Single source of truth for domain types, runtime validators, receipt text, and RFC 5545 `.ics` export shared by Worker and Browser. |
+| `src/shared/types.ts`, `validation.ts`, `time.ts`, `format.ts`, `ics.ts` | Single source of truth for domain types, runtime validators, time zone conversion, `locale` date formats, receipt text, and RFC 5545 `.ics` export shared by Worker and Browser. |
 | `src/errors.ts` & `src/logger.ts` | `BookingError` with machine-readable `ErrorCode` enum, plus PII/secret-free structured JSON logging. |
 | `src/booking.ts` | Pure scheduling rules: timezone-aware calendar, slot calculation, availability summary, and server-side `quote` verification. |
 | `src/auth.ts` & `src/access.ts` | Pluggable auth (`public` mode with Bearer admin token + cryptographic `cancelToken`, or opt-in `workshop` multi-seat Basic Auth). |
@@ -28,7 +28,7 @@ Read this file before modifying code or migrations.
    - Double-booking prevention MUST stay enforced by Postgres GiST exclusion (`clinic_no_overlap`) + `pg_advisory_xact_lock`.
    - Keep `ALTER TABLE public.clinic_bookings ENABLE ROW LEVEL SECURITY` and `REVOKE ALL` on `public.clinic_bookings` from `public, anon, authenticated, service_role`. All access goes through `SECURITY DEFINER SET search_path = ''` RPCs granted only to `service_role`.
 3. **Zero PII in public availability/slot paths.**
-   - `clinic_busy_range` must return ONLY `(date, start_time, end_time)`. Never include `customer_name`, `customer_contact`, `notes`, `code`, `id`, or `cancel_token_hash`.
+   - `clinic_busy_slots` (and the older `clinic_busy_range`) must return ONLY `(date, start_time, end_time)`. Never include `customer_name`, `customer_contact`, `notes`, `code`, `id`, or `cancel_token_hash`.
    - Never return `cancel_token_hash` or `workspace_id` in any HTTP or MCP response.
 4. **Server-authoritative pricing and duration.**
    - Never trust client-supplied `price`, `end`, or `serviceName`. Always verify `quote` in `src/booking.ts` before writing to DB.
@@ -40,6 +40,10 @@ Read this file before modifying code or migrations.
    - Pass `{ config }` or `{ getConfig }` to `handle()` / `createDemo()`.
 8. **Cover every outbound `fetch` in `tests/workerd.test.ts`.**
    - Node.js accepts options that the Workers runtime rejects (e.g. `redirect: 'error'`), so Node-only tests can pass while production fails.
+9. **Return lists that can exceed 1,000 rows as one JSON row.**
+   - Supabase drops rows beyond `max_rows` without an error. Follow `clinic_busy_slots`, which returns the count and a JSON array.
+10. **Keep the previous Worker working after a migration.**
+    - Migrations are applied before the Worker is deployed. Give new RPC parameters a default.
 
 ## Common Customization Recipes
 

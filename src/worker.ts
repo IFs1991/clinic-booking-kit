@@ -520,9 +520,23 @@ export async function handle(
         )
         return cancelled
       },
+
+      async adminEraseCustomer(rawId: unknown) {
+        if (!isUuid(rawId)) {
+          throw new BookingError(400, '予約IDを確認してください。', 'VALIDATION_ERROR')
+        }
+        return getDb().eraseCustomer(rawId, schedule.currentZonedNow())
+      },
     }
 
-    // Stateless MCP JSON-RPC 2.0 endpoint
+    // Stateless MCP JSON-RPC 2.0 endpoint: no SSE stream to GET and no session to DELETE
+    if (path === '/api/mcp' && req.method !== 'POST') {
+      return json(
+        405,
+        { error: 'この操作はできません。', code: 'METHOD_NOT_ALLOWED' },
+        { Allow: 'POST' },
+      )
+    }
     if (req.method === 'POST' && path === '/api/mcp') {
       assertWriteOrigin(req, auth, allowedOrigins)
       const payload = await readJsonBody(req)
@@ -627,6 +641,15 @@ export async function handle(
       const body = await readJsonBody(req)
       const { id } = parseExactStringFields(body, ['id'])
       return json(200, await actions.adminCancelBooking(id))
+    }
+
+    if (req.method === 'POST' && path === '/api/admin/bookings/erase-customer') {
+      requireAdmin(auth)
+      await enforceRate('write')
+      assertWriteOrigin(req, auth, allowedOrigins)
+      const body = await readJsonBody(req)
+      const { id } = parseExactStringFields(body, ['id'])
+      return json(200, await actions.adminEraseCustomer(id))
     }
 
     return json(404, { error: '該当する操作がありません。', code: 'NOT_FOUND' })

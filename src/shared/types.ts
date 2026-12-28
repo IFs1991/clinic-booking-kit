@@ -72,8 +72,11 @@ export type AdminBooking = Booking & {
   customerContact?: string
   notes?: string
   cancelledAt?: string
+  /** Set when a buffer keeps the slot reserved after `end`. */
+  blockedUntil?: string
 }
 
+/** Reserved time including buffers, so `end` can be later than the `end` customers see. */
 export type BusySlot = {
   date: string
   time: string

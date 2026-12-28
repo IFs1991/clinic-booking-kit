@@ -558,3 +558,76 @@ test('ALLOWED_ORIGINS: 末尾のスラッシュや大文字は吸収し、不正
   // sandbox 付き iframe などは、どのサイトでも Origin: null を名乗れる。
   assert.ok(!(await allows('null', 'null')))
 })
+
+test('MCP: ストリームに対応しないので、GET と DELETE には 405 を返す', async () => {
+  for (const method of ['GET', 'DELETE']) {
+    const res = await handle(new Request(`${origin}/api/mcp`, { method }), publicEnv, {
+      send: offline,
+      now,
+    })
+    assert.equal(res.status, 405)
+    assert.equal(res.headers.get('Allow'), 'POST')
+    assert.equal(((await res.json()) as { code: string }).code, 'METHOD_NOT_ALLOWED')
+  }
+})
+
+test('MCP: バッチは順に処理し、途中で制限に達しても先に済んだ結果を返す', async () => {
+  let remaining = 2
+  const limited = {
+    ...publicEnv,
+    READ_LIMIT: { limit: async () => ({ success: remaining-- > 0 }) },
+  }
+  const post = async (payload: unknown, env = publicEnv) => {
+    const req = new Request(`${origin}/api/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+    const res = await handle(req, env, { send: offline, now })
+    const text = await res.text()
+    return { status: res.status, data: text ? (JSON.parse(text) as unknown) : null }
+  }
+  const call = (id: number | undefined, method: string) => ({ jsonrpc: '2.0', id, method })
+  type Reply = { id: number | null; result?: { tools?: unknown[] }; error?: { code: number } }
+
+  const batch = await post([
+    call(1, 'ping'),
+    call(undefined, 'notifications/initialized'),
+    call(2, 'tools/list'),
+    { unexpected: true },
+    call(3, 'unknown/method'),
+    call(4, 'initialize'),
+  ])
+  assert.equal(batch.status, 200)
+  const replies = batch.data as Reply[]
+  assert.deepEqual(
+    replies.map((reply) => [reply.id, reply.error?.code ?? 'ok']),
+    [
+      [1, 'ok'],
+      [2, 'ok'],
+      [null, -32600],
+      [3, -32601],
+      [4, -32600], // initialize はバッチに含めてはいけない。
+    ],
+  )
+  assert.ok(replies[1]?.result?.tools?.length)
+
+  // 予約の結果（cancelToken など）を失わないよう、制限はバッチ全体ではなく1件ずつの失敗にする。
+  const partial = await post([call(1, 'ping'), call(2, 'ping'), call(3, 'ping')], limited)
+  assert.equal(partial.status, 200)
+  assert.deepEqual(
+    (partial.data as Reply[]).map((reply) => [reply.id, reply.error?.code ?? 'ok']),
+    [
+      [1, 'ok'],
+      [2, 'ok'],
+      [3, -32000],
+    ],
+  )
+
+  assert.deepEqual(await post([call(undefined, 'notifications/initialized')]), {
+    status: 202,
+    data: null,
+  })
+  const empty = await post([])
+  assert.deepEqual([empty.status, (empty.data as Reply).error?.code], [400, -32600])
+})

@@ -5,7 +5,8 @@ set -euo pipefail
 logdir=$(mktemp -d)
 trap 'rm -rf "$logdir"' EXIT
 workspace=33333333-3333-4333-8333-333333333333
-book="select id from public.clinic_book('$workspace','2030-06-03','10:00','10:45','regular','demo',1000);"
+# Worker が予約の確定に使う関数を検証する。
+book="select id from public.clinic_create_booking('$workspace','2030-06-03','10:00','10:45','regular','demo',1000);"
 
 # 初回の挿入を終えたセッションを開いたまま保ち、同時挿入によるデッドロックを避ける。
 mkfifo "$logdir/session-a"
@@ -24,7 +25,7 @@ wait_for_session() {
   cat "$logdir"/*.log
   return 1
 }
-wait_for_session "application_name='clinic-a' and state='idle in transaction' and query like '%clinic_book%'"
+wait_for_session "application_name='clinic-a' and state='idle in transaction' and query like '%clinic_create_booking%'"
 
 PGAPPNAME=clinic-b psql -X -v ON_ERROR_STOP=1 -v VERBOSITY=verbose \
   -c "set role service_role; $book" > "$logdir/b.log" 2>&1 &

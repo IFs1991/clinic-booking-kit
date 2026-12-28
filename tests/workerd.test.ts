@@ -13,6 +13,8 @@ import type { ClinicInfo, DayAvailability } from '../src/shared/types.ts'
 const DB_ORIGIN = 'https://abcdefghijklmnopqrst.supabase.co'
 const WEBHOOK_URL = 'https://hooks.example/clinic'
 
+const NO_BUSY_SLOTS = [{ total_count: 0, slots: [] }]
+
 type Outbound = (url: URL, body: string) => WorkerdResponse
 
 const contents = await bundleBrowserEntry(
@@ -60,11 +62,11 @@ test('workerd 上の Worker が Supabase の RPC を呼び出して空き状況�
   const calls: string[] = []
   const mf = startWorker(t, (url) => {
     calls.push(url.origin + url.pathname)
-    return WorkerdResponse.json([])
+    return WorkerdResponse.json(NO_BUSY_SLOTS)
   })
   const res = await mf.dispatchFetch('http://localhost/api/availability?serviceId=short')
   assert.equal(res.status, 200)
-  assert.deepEqual(calls, [`${DB_ORIGIN}/rest/v1/rpc/clinic_busy_range`])
+  assert.deepEqual(calls, [`${DB_ORIGIN}/rest/v1/rpc/clinic_busy_slots`])
 })
 
 test('Supabase がリダイレクトを返しても追従せず、秘密鍵を別ホストへ送らない', async (t) => {
@@ -87,7 +89,7 @@ test('workerd 上の Worker が予約作成を Webhook へ通知する', async (
       events.push((JSON.parse(body) as { event: string }).event)
       return new WorkerdResponse('ok')
     }
-    if (!url.pathname.endsWith('/clinic_create_booking')) return WorkerdResponse.json([])
+    if (!url.pathname.endsWith('/clinic_create_booking')) return WorkerdResponse.json(NO_BUSY_SLOTS)
     const p = JSON.parse(body) as Record<string, unknown>
     return WorkerdResponse.json([
       {

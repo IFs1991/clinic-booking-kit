@@ -1,4 +1,5 @@
 // Browser client talks exclusively to same-origin /api/* routes (zero database secrets in browser).
+import { formatDate, formatWeekday } from '../src/shared/format.ts'
 import { buildCancelUrl, buildIcsEvent, buildReceiptText } from '../src/shared/ics.ts'
 import type {
   AdminBooking,
@@ -12,6 +13,7 @@ import type {
   Slot,
 } from '../src/shared/types.ts'
 import {
+  isAdminBooking,
   isAvailability,
   isBooking,
   isClinicInfo,
@@ -68,9 +70,8 @@ function $(id: string): HTMLElement {
 const errorText = (err: unknown) =>
   err instanceof Error ? err.message : '通信を確認してください。'
 const dayOfWeek = (iso: string) => new Date(`${iso}T00:00:00Z`).getUTCDay()
-const week = (iso: string) => '日月火水木金土'.charAt(dayOfWeek(iso))
-const dateText = (iso: string) =>
-  `${Number(iso.slice(5, 7))}月${Number(iso.slice(8))}日（${week(iso)}）`
+const dateText = (iso: string) => formatDate(iso, clinic.locale)
+const dateTextWithYear = (iso: string) => formatDate(iso, clinic.locale, { year: true })
 
 function shiftDate(iso: string, deltaDays: number): string {
   const [y, m, d] = iso.split('-').map(Number)
@@ -333,7 +334,7 @@ function renderDates() {
       btn.className = ['sun', '', '', '', '', '', 'sat'][dayOfWeek(day.date)] ?? ''
       const caption = !day.open ? '休' : full ? '満' : day.date === clinic.today ? '今日' : ' '
       btn.append(
-        tag('span', week(day.date)),
+        tag('span', formatWeekday(day.date, clinic.locale)),
         tag('b', Number(day.date.slice(8))),
         tag('span', caption.trim() || '\u00a0'),
       )
@@ -563,12 +564,21 @@ async function showLedger(forDate: string, message = '', offset = 0) {
         tag('span', `#${b.code}`, 'code'),
         tag('small', active ? '予約済み' : '取消済み'),
       )
-      if (active) {
+      if (active && b.date >= clinic.today) {
         const cancel = tag('button', 'キャンセル')
         cancel.onclick = () => cancelAdminBooking(b)
         row.append(cancel)
+      } else if (hasCustomerData(b)) {
+        const erase = tag('button', '個人情報を削除')
+        erase.onclick = () => eraseCustomerData(b)
+        row.append(erase)
       }
-      const metaParts = [b.customerName, b.customerContact, b.notes].filter(Boolean)
+      const metaParts = [
+        b.blockedUntil && `準備時間 ${b.blockedUntil} まで`,
+        b.customerName,
+        b.customerContact,
+        b.notes,
+      ].filter(Boolean)
       if (metaParts.length > 0) {
         row.append(tag('div', metaParts.join('  /  '), 'meta'))
       }
@@ -643,24 +653,48 @@ function retryKeyFor(requestBody: string): string {
   return key
 }
 
-function confirmAction(details: string, action: CreateBookingInput | AdminBooking) {
+const hasCustomerData = (b: AdminBooking) => Boolean(b.customerName || b.customerContact || b.notes)
+
+const ADMIN_CHANGES = {
+  cancel: {
+    path: 'admin/bookings/cancel',
+    title: '予約をキャンセルしますか',
+    confirm: 'キャンセルを確定',
+    done: '予約をキャンセルしました。',
+    isDone: (b: AdminBooking) => b.status === 'cancelled',
+  },
+  erase: {
+    path: 'admin/bookings/erase-customer',
+    title: '個人情報を削除しますか',
+    confirm: '削除を確定',
+    done: '予約の個人情報を削除しました。',
+    isDone: (b: AdminBooking) => !hasCustomerData(b),
+  },
+}
+
+function confirmAction(
+  details: string,
+  action: CreateBookingInput | AdminBooking,
+  change: keyof typeof ADMIN_CHANGES = 'cancel',
+) {
   const id = ++dialogId
   ++requestId
-  const isCancel = 'id' in action
+  const isAdminChange = 'id' in action
+  const adminChange = ADMIN_CHANGES[change]
   const requestBody = JSON.stringify(action)
-  const idempotencyKey = isCancel ? undefined : retryKeyFor(requestBody)
+  const idempotencyKey = isAdminChange ? undefined : retryKeyFor(requestBody)
   buttons.forEach((b) => {
     b.disabled = false
   })
   $('receiptTokenBox').hidden = true
   $('receiptToken').textContent = ''
-  $('modalTitle').textContent = isCancel ? '予約をキャンセルしますか' : 'ご予約内容の確認'
+  $('modalTitle').textContent = isAdminChange ? adminChange.title : 'ご予約内容の確認'
   $('details').textContent = details
   $('error').textContent = ''
   $('back').textContent = '戻る'
   $('back').onclick = () => modal.close()
-  $('apply').textContent = isCancel ? 'キャンセルを確定' : '予約を確定'
-  $('apply').classList.toggle('danger', isCancel)
+  $('apply').textContent = isAdminChange ? adminChange.confirm : '予約を確定'
+  $('apply').classList.toggle('danger', isAdminChange)
   $('apply').onclick = async () => {
     if (id !== dialogId || $('apply').disabled) return
     buttons.forEach((b) => {
@@ -668,16 +702,18 @@ function confirmAction(details: string, action: CreateBookingInput | AdminBookin
     })
     $('error').textContent = ''
     try {
-      if (isCancel) {
-        const b = await api('admin/bookings/cancel', isBooking, {
+      if (isAdminChange) {
+        const b = await api(adminChange.path, isAdminBooking, {
           body: { id: action.id },
           admin: true,
         })
         if (id !== dialogId) return
-        if (b.status !== 'cancelled' || b.id !== action.id) throw new Error(UNCERTAIN)
-        if (lastCreatedBooking?.id === b.id) updateLastReceiptBanner(null)
+        if (!adminChange.isDone(b) || b.id !== action.id) throw new Error(UNCERTAIN)
+        if (b.status === 'cancelled' && lastCreatedBooking?.id === b.id) {
+          updateLastReceiptBanner(null)
+        }
         modal.close()
-        void showLedger(b.date, `${b.time} の予約をキャンセルしました。`, ledgerOffset)
+        void showLedger(b.date, `${b.time} の${adminChange.done}`, ledgerOffset)
       } else {
         const b = await api('bookings', isCreatedBooking, {
           body: action,
@@ -700,7 +736,7 @@ function confirmAction(details: string, action: CreateBookingInput | AdminBookin
       }
     } catch (e) {
       if (id !== dialogId) return
-      if (!isCancel && e instanceof RetryableError) {
+      if (!isAdminChange && e instanceof RetryableError) {
         $('error').textContent = e.message === UNCERTAIN ? BOOKING_UNCERTAIN : e.message
         $('apply').textContent = 'もう一度確認する'
         note(
@@ -713,7 +749,7 @@ function confirmAction(details: string, action: CreateBookingInput | AdminBookin
       $('apply').onclick = () => modal.close()
       $('apply').textContent = '閉じる'
       if (hideIfWorkshopUnauthorized(e)) return
-      if (isCancel) void showLedger(action.date, '', ledgerOffset)
+      if (isAdminChange) void showLedger(action.date, '', ledgerOffset)
       else void showForm()
     } finally {
       if (id === dialogId) {
@@ -732,7 +768,7 @@ modal.oncancel = (e) => {
 
 function showReceipt(b: CreatedBooking, openModal = false) {
   const formattedPrice = money(b.price)
-  const formattedDate = `${b.date.slice(0, 4)}年${dateText(b.date)}`
+  const formattedDate = dateTextWithYear(b.date)
   const cancelUrl = b.cancelToken
     ? buildCancelUrl(window.location.origin, b.cancelToken)
     : undefined
@@ -844,10 +880,18 @@ $('review').onclick = () => {
   confirmAction(lines.join('\n'), payload)
 }
 
-function cancelAdminBooking(b: Booking) {
+const ledgerDetails = (b: Booking) =>
+  `${b.serviceName}　#${b.code}\n${dateTextWithYear(b.date)} ${b.time} 〜 ${b.end}`
+
+function cancelAdminBooking(b: AdminBooking) {
+  confirmAction(ledgerDetails(b), b)
+}
+
+function eraseCustomerData(b: AdminBooking) {
   confirmAction(
-    `${b.serviceName}　#${b.code}\n${b.date.slice(0, 4)}年${dateText(b.date)} ${b.time} 〜 ${b.end}`,
+    `${ledgerDetails(b)}\nお名前・ご連絡先・メモを台帳から削除します。元に戻せません。`,
     b,
+    'erase',
   )
 }
 

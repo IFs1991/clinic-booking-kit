@@ -95,7 +95,7 @@ test('実画面での料金変更、応答が途切れた後の再送、トー�
   t.after(() => server.close())
 
   const { stdout } = await runBrowser(server.origin)
-  assert.deepEqual(statuses, [409, 201, 200, 429, 200, 200])
+  assert.deepEqual(statuses, [409, 201, 200, 429, 200, 200, 200])
   assert.equal(stdout.match(/<title>(.*?)<\/title>/)?.[1], 'PASS')
 })
 

@@ -24,6 +24,9 @@ Clinic Booking Kit は、**AI 予約アシスタント（実行時エージェ�
 | `cancel_booking` | Public | `cancelToken` で未来の予約をキャンセル |
 | `admin_list_bookings` | Admin (`Bearer`) | 指定日の予約台帳をページネーション付きで取得 |
 | `admin_cancel_booking` | Admin (`Bearer`) | 予約 UUID を指定して未来の予約をキャンセル |
+| `admin_erase_customer` | Admin (`Bearer`) | キャンセル済みか開始時刻を過ぎた予約から、お名前・ご連絡先・メモを削除（元に戻せません） |
+
+JSON-RPC のバッチ（配列）も受け付けます。1件ずつ順に処理し、回数制限も1件ごとに数えます。リクエスト全体の上限は 4,096 バイトです。
 
 ### MCP 呼び出し例（`curl`）
 
@@ -75,6 +78,7 @@ curl -s http://127.0.0.1:5173/api/mcp \
 | `IDEMPOTENCY_CONFLICT` | 409 | 同じ `Idempotency-Key` を別条件で再利用した。新規予約なら新しいキーを採番する |
 | `PAST_BOOKING_CANCEL_FORBIDDEN` | 409 | 開始時刻を過ぎた予約はキャンセル不可。店舗への直接連絡を案内する |
 | `ALREADY_CANCELLED` | 409 | すでにキャンセル済みであることをユーザーに伝える |
+| `ACTIVE_BOOKING_ERASE_FORBIDDEN` | 409 | これからの予約の個人情報は削除できない。キャンセルしてよいかを確認してから、キャンセル後に削除する |
 | `RATE_LIMITED` | 429 | `Retry-After` 秒待機してから再試行する |
 
 ### 冪等性（`Idempotency-Key`）
