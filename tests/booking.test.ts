@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  type Booking,
   BookingError,
+  type BusySlot,
   type Clinic,
+  type PreparedBooking,
   scheduleFor,
   validateDate,
 } from '../src/booking.ts'
@@ -32,6 +33,12 @@ const clock = () => new Date('2027-01-31T15:05:00Z') // 2027-02-01 00:05 JST
 const schedule = scheduleFor(config, clock)
 const hasError = (status: number, code?: string) => (err: unknown) =>
   err instanceof BookingError && err.status === status && (code === undefined || err.code === code)
+
+const reserved = ({ date, time, blockedUntil }: PreparedBooking): BusySlot => ({
+  date,
+  time,
+  end: blockedUntil,
+})
 
 function quoteFor(id: string, source = schedule) {
   const service = source.info().services.find((s) => s.id === id)
@@ -233,35 +240,29 @@ test('受付日数を増やしても、空き状況の計算でタイムゾー�
   assert.equal(countFor(90), countFor(14))
 })
 
-test('異なるメニューでも重なる枠を隠す。隣接・取消済み・別日の予約は妨げない', () => {
-  const existing: Booking = {
-    id: 'a',
-    code: 'ABC1234567',
-    status: 'booked',
-    ...schedule.prepare(monday, '10:00', 'regular', quoteFor('regular')),
-  }
+test('異なるメニューでも重なる枠を隠す。隣接・別日の予約は妨げない', () => {
+  const existing = reserved(schedule.prepare(monday, '10:00', 'regular', quoteFor('regular')))
   const available = (time: string, serviceId: string, b = existing) =>
     schedule.slots(monday, serviceId, [b]).find((s) => s.time === time)?.available
   assert.equal(available('09:30', 'first'), false)
   assert.equal(available('10:30', 'short'), false)
   assert.equal(available('09:30', 'short'), true)
   assert.equal(available('11:00', 'short'), true)
-  assert.equal(available('10:00', 'short', { ...existing, status: 'cancelled' }), true)
   assert.equal(available('10:00', 'short', { ...existing, date: '2027-02-02' }), true)
 })
 
 test('施術後の準備時間は枠として確保するが、予約者に見せる終了時刻には含めない', () => {
   const services = [{ ...config.services[0], bufferMinutes: 15 }]
   const next = scheduleFor({ ...config, services }, clock)
-  const slots = next.slots(monday, 'first', [{ date: monday, time: '10:00', end: '11:15' }])
-  // 60分の施術なので 11:00 終了。準備の15分は、前後の予約を入れられないことにだけ表れる。
-  assert.deepEqual(slots[0], { time: '09:00', end: '10:00', available: false })
-  assert.equal(slots.find((s) => s.time === '11:00')?.available, false)
-  // 11:00〜12:00 の施術は準備が昼休みにかかるため、選択肢に出さない。
-  assert.equal(
-    slots.find((s) => s.end === '12:00'),
-    undefined,
-  )
+  const busy = [{ date: monday, time: '13:00', end: '14:15' }]
+  const slots = next.slots(monday, 'first', busy)
+  const at = (time: string) => slots.find((slot) => slot.time === time)
+  // 60分の施術なので 09:00 開始なら 10:00 終了。準備の15分は、続けて予約を入れられないことにだけ表れる。
+  assert.deepEqual(at('09:00'), { time: '09:00', end: '10:00', available: true })
+  assert.equal(at('14:00')?.available, false)
+  assert.equal(at('14:30')?.available, true)
+  // 11:00 開始は施術が 12:00 に終わっても、準備が昼休みにかかるので選択肢に出さない。
+  assert.equal(at('11:00'), undefined)
 
   const booking = next.prepare(monday, '10:00', 'first', quoteFor('first', next))
   assert.equal(booking.end, '11:00')
@@ -269,12 +270,7 @@ test('施術後の準備時間は枠として確保するが、予約者に見�
 })
 
 test('メニューを短縮しても既存の予約は元の終了時刻まで枠を確保する', () => {
-  const existing: Booking = {
-    id: 'b',
-    code: 'DEF1234567',
-    status: 'booked',
-    ...schedule.prepare(monday, '10:00', 'first', quoteFor('first')),
-  }
+  const existing = reserved(schedule.prepare(monday, '10:00', 'first', quoteFor('first')))
   const next = scheduleFor({ ...config, services: [{ ...config.services[0], minutes: 30 }] }, clock)
   assert.equal(
     next.slots(monday, 'first', [existing]).find((s) => s.time === '10:30')?.available,

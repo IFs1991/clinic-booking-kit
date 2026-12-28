@@ -9,12 +9,57 @@ import config from '../clinic.json' with { type: 'json' }
 import { createDatabase, localRpc } from '../scripts/local-db.ts'
 import { DEFAULT_WORKSPACE_ID } from '../src/auth.ts'
 import { scheduleFor } from '../src/booking.ts'
+import type {
+  Booking,
+  ClinicInfo,
+  CreatedBooking,
+  DayAvailability,
+  LedgerPage,
+} from '../src/shared/types.ts'
 import { handle, type WorkerBindings } from '../src/worker.ts'
 
 async function database(t: TestContext) {
   const pg = await createDatabase()
   t.after(() => pg.close())
   return pg
+}
+
+/** 本番と同じ service_role の権限で、Worker から PGlite までを通す。管理操作には管理者トークンを付ける。 */
+async function apiClient(t: TestContext, clinic: unknown = config) {
+  const pg = await database(t)
+  await pg.exec('set role service_role')
+  const allow = { limit: async () => ({ success: true }) }
+  const adminToken = 'integration-admin-token-123456'
+  const env: WorkerBindings = {
+    AUTH_MODE: 'public',
+    ADMIN_API_TOKEN: adminToken,
+    SUPABASE_URL: 'https://abcdefghijklmnopqrst.supabase.co',
+    SUPABASE_SECRET_KEY: 'sb_secret_fixture_not_a_real_key_123',
+    AUTH_LIMIT: allow,
+    READ_LIMIT: allow,
+    WRITE_LIMIT: allow,
+    ASSETS: { fetch: async () => new Response('ok') },
+  }
+  const client = {
+    pg,
+    now: new Date('2027-02-01T00:00:00+09:00'),
+    get: (path: string) => call(path),
+    post: (path: string, body: object, headers: Record<string, string> = {}) =>
+      call(path, { method: 'POST', body: JSON.stringify(body), headers }),
+  }
+  async function call(path: string, init: RequestInit = {}) {
+    const headers = new Headers(init.headers)
+    if (init.body) headers.set('Content-Type', 'application/json')
+    if (path.startsWith('/api/admin/')) headers.set('Authorization', `Bearer ${adminToken}`)
+    const response = await handle(
+      new Request(`https://clinic.example${path}`, { ...init, headers }),
+      env,
+      { send: localRpc(pg), now: () => client.now, config: clinic },
+    )
+    const data: unknown = await response.json()
+    return { status: response.status, data }
+  }
+  return client
 }
 
 test('PostgreSQLでRLS・権限、時間重複、冪等性、過去予約取消保護、ページングを検証する', async (t) => {
@@ -131,16 +176,54 @@ test('public モードで予約・ページネーション・過去予約キャ�
   assert.equal(futureCancel.status, 200)
 })
 
+test('準備時間のあるメニューは、予約者には施術の終了時刻を、台帳には確保した時刻も示す', async (t) => {
+  const client = await apiClient(t, {
+    ...config,
+    services: [{ ...config.services[0], minutes: 60, bufferMinutes: 15 }],
+  })
+  const { services } = (await client.get('/api/clinic')).data as ClinicInfo
+  const booking = {
+    date: '2027-02-01',
+    time: '10:00',
+    serviceId: services[0]?.id,
+    quote: services[0]?.quote,
+    customerName: '予約 太郎',
+    customerContact: 'taro@example.com',
+  }
+  const key = { 'Idempotency-Key': crypto.randomUUID() }
+  const created = await client.post('/api/bookings', booking, key)
+  assert.equal(created.status, 201)
+  const saved = created.data as CreatedBooking
+  assert.equal(saved.end, '11:00')
+  assert.equal('blockedUntil' in saved, false)
+  const replayed = await client.post('/api/bookings', booking, key)
+  assert.deepEqual([replayed.status, (replayed.data as Booking).end], [200, '11:00'])
+
+  const ledger = (await client.get('/api/admin/bookings?date=2027-02-01')).data as LedgerPage
+  assert.equal(ledger.bookings[0]?.end, '11:00')
+  assert.equal(ledger.bookings[0]?.blockedUntil, '11:15')
+
+  // 準備時間に重なる予約は、画面を通さず直接送っても DB が断る。
+  const overlap = await client.post('/api/bookings', { ...booking, time: '09:00' })
+  assert.deepEqual(
+    [overlap.status, (overlap.data as { code: string }).code],
+    [409, 'SLOT_CONFLICT'],
+  )
+
+  const cancelled = await client.post('/api/bookings/cancel', { cancelToken: saved.cancelToken })
+  assert.deepEqual([cancelled.status, (cancelled.data as Booking).end], [200, '11:00'])
+})
+
 test('予約が1,000件を超えても、満員の日を空きありと案内しない', async (t) => {
-  const pg = await database(t)
-  // 毎日 09:00〜21:00 を30分ずつ、60日分（1,440件）すべて埋める。
-  const busyConfig = {
+  const client = await apiClient(t, {
     ...config,
     bookingWindowDays: 60,
     hours: [['09:00', '21:00']],
     closedWeekdays: [],
-  }
-  await pg.exec(`
+  })
+  // 毎日 09:00〜21:00 を30分ずつ、60日分（1,440件）すべて埋める。
+  await client.pg.exec(`
+    reset role;
     insert into public.clinic_bookings
       (workspace_id, date, start_time, end_time, service_id, service_name, price)
     select '${DEFAULT_WORKSPACE_ID}', date '2027-02-01' + day, time '09:00' + slot * interval '30 minutes',
@@ -148,27 +231,9 @@ test('予約が1,000件を超えても、満員の日を空きありと案内し
     from generate_series(0, 59) day, generate_series(0, 23) slot;
     set role service_role;
   `)
-  const allow = { limit: async () => ({ success: true }) }
-  const response = await handle(
-    new Request('https://clinic.example/api/availability?serviceId=short'),
-    {
-      AUTH_MODE: 'public',
-      ADMIN_API_TOKEN: 'integration-admin-token-123456',
-      SUPABASE_URL: 'https://abcdefghijklmnopqrst.supabase.co',
-      SUPABASE_SECRET_KEY: 'sb_secret_fixture_not_a_real_key_123',
-      AUTH_LIMIT: allow,
-      READ_LIMIT: allow,
-      WRITE_LIMIT: allow,
-      ASSETS: { fetch: async () => new Response('ok') },
-    },
-    {
-      send: localRpc(pg),
-      now: () => new Date('2027-02-01T00:00:00+09:00'),
-      config: busyConfig,
-    },
-  )
-  assert.equal(response.status, 200)
-  const days = (await response.json()) as { date: string; availableCount: number }[]
+  const { status, data } = await client.get('/api/availability?serviceId=short')
+  assert.equal(status, 200)
+  const days = data as DayAvailability[]
   assert.equal(days.length, 60)
   assert.deepEqual(
     days.filter((day) => day.availableCount > 0),

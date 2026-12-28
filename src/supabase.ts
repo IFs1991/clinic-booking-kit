@@ -38,6 +38,7 @@ type RpcParams = {
     p_notes: string | null
     p_cancel_token_hash: string | null
     p_idempotency_key: string | null
+    p_service_end_time: string
   }
   clinic_cancel_booking: {
     p_id: string
@@ -79,8 +80,12 @@ export function isValidSupabaseKey(raw: string | undefined): raw is string {
 }
 
 function toBaseBooking(row: unknown, workspace: string): Booking {
+  // `end_time` includes the buffer; older bookings have no separate treatment end.
+  const serviceEnd = isRecord(row) ? (row.service_end_time ?? row.end_time) : undefined
   if (
     !isRecord(row) ||
+    typeof serviceEnd !== 'string' ||
+    !CLOCK_SECONDS_PATTERN.test(serviceEnd) ||
     row.workspace_id !== workspace ||
     !isUuid(row.id) ||
     typeof row.code !== 'string' ||
@@ -90,7 +95,8 @@ function toBaseBooking(row: unknown, workspace: string): Booking {
     !CLOCK_SECONDS_PATTERN.test(row.start_time) ||
     typeof row.end_time !== 'string' ||
     !CLOCK_SECONDS_PATTERN.test(row.end_time) ||
-    row.start_time >= row.end_time ||
+    row.start_time >= serviceEnd ||
+    serviceEnd > row.end_time ||
     !isServiceId(row.service_id) ||
     typeof row.service_name !== 'string' ||
     !row.service_name.trim() ||
@@ -105,7 +111,7 @@ function toBaseBooking(row: unknown, workspace: string): Booking {
     code: row.code,
     date: row.date,
     time: row.start_time.slice(0, 5),
-    end: row.end_time.slice(0, 5),
+    end: serviceEnd.slice(0, 5),
     serviceId: row.service_id,
     serviceName: row.service_name,
     price: row.price,
@@ -129,6 +135,8 @@ function toAdminBooking(row: unknown, workspace: string): AdminBooking {
   if (typeof r.cancelled_at === 'string' && r.cancelled_at.trim()) {
     out.cancelledAt = r.cancelled_at
   }
+  const blockedUntil = String(r.end_time).slice(0, 5)
+  if (blockedUntil !== base.end) out.blockedUntil = blockedUntil
   return out
 }
 
@@ -330,7 +338,7 @@ export function supabase(env: SupabaseKeys, workspace: string, send: Send = fetc
       const raw = await rpc('clinic_create_booking', {
         p_date: b.date,
         p_start_time: b.time,
-        p_end_time: b.end,
+        p_end_time: b.blockedUntil,
         p_service_id: b.serviceId,
         p_service_name: b.serviceName,
         p_price: b.price,
@@ -339,6 +347,7 @@ export function supabase(env: SupabaseKeys, workspace: string, send: Send = fetc
         p_notes: opts.notes ?? null,
         p_cancel_token_hash: opts.cancelTokenHash ?? null,
         p_idempotency_key: opts.idempotencyKey ?? null,
+        p_service_end_time: b.end,
       })
       const [first] = raw
       if (raw.length !== 1 || !isRecord(first) || typeof first.replayed !== 'boolean') {
@@ -362,6 +371,7 @@ export function supabase(env: SupabaseKeys, workspace: string, send: Send = fetc
         booking.date !== b.date ||
         booking.time !== b.time ||
         booking.end !== b.end ||
+        (booking.blockedUntil ?? booking.end) !== b.blockedUntil ||
         booking.serviceId !== b.serviceId ||
         booking.serviceName !== b.serviceName ||
         booking.price !== b.price ||

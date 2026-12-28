@@ -343,7 +343,10 @@ export function validateDate(date: string): void {
 export type PreparedBooking = {
   date: string
   time: string
+  /** When the treatment ends. This is what customers see. */
   end: string
+  /** `end` plus the service's buffer. The slot stays reserved until then. */
+  blockedUntil: string
   serviceId: string
   serviceName: string
   price: number
@@ -409,32 +412,27 @@ export function scheduleFromCompiled(clinic: CompiledClinic, now: () => Date = (
   function computeSlotsForDay(
     date: string,
     service: PublishedService,
-    busy: readonly (Booking | BusySlot)[],
+    busy: readonly BusySlot[],
     accepts: (date: string, time: string) => boolean,
   ): Slot[] {
     const blocks = hoursFor(date)
     if (blocks.length === 0) return []
-    const active = busy.filter(
-      (b) => b.date === date && (!('status' in b) || b.status === 'booked'),
-    )
+    const active = busy.filter((b) => b.date === date)
     const span = service.minutes + service.bufferMinutes
     const result: Slot[] = []
     for (const [from, to] of blocks) {
       for (let m = toMinutes(from); m + span <= toMinutes(to); m += clinic.stepMinutes) {
         const time = toClock(m)
-        const end = toClock(m + span)
-        const available = accepts(date, time) && !active.some((b) => b.time < end && time < b.end)
-        result.push({ time, end, available })
+        const blockedUntil = toClock(m + span)
+        const available =
+          accepts(date, time) && !active.some((b) => b.time < blockedUntil && time < b.end)
+        result.push({ time, end: toClock(m + service.minutes), available })
       }
     }
     return result
   }
 
-  function schedule(
-    date: string,
-    service: PublishedService,
-    busy: readonly (Booking | BusySlot)[],
-  ): Slot[] {
+  function schedule(date: string, service: PublishedService, busy: readonly BusySlot[]): Slot[] {
     const instant = now()
     const day = calendar(instant).find((d) => d.date === date)
     if (!day) {
@@ -463,15 +461,12 @@ export function scheduleFromCompiled(clinic: CompiledClinic, now: () => Date = (
     }
   }
 
-  function slots(date: string, serviceId: string, busy: readonly (Booking | BusySlot)[]): Slot[] {
+  function slots(date: string, serviceId: string, busy: readonly BusySlot[]): Slot[] {
     const service = requireService(serviceId)
     return schedule(date, service, busy)
   }
 
-  function availability(
-    serviceId: string,
-    busy: readonly (Booking | BusySlot)[],
-  ): DayAvailability[] {
+  function availability(serviceId: string, busy: readonly BusySlot[]): DayAvailability[] {
     const service = requireService(serviceId)
     const instant = now()
     const days = calendar(instant)
@@ -515,6 +510,7 @@ export function scheduleFromCompiled(clinic: CompiledClinic, now: () => Date = (
       date,
       time,
       end: slot.end,
+      blockedUntil: toClock(toMinutes(time) + service.minutes + service.bufferMinutes),
       serviceId,
       serviceName: service.name,
       price: service.price,

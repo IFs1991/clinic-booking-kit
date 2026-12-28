@@ -22,7 +22,7 @@ begin
       'public.clinic_busy_range(uuid,date,date)'::regprocedure,
       'public.clinic_busy_slots(uuid,date,date)'::regprocedure,
       'public.clinic_bookings_page(uuid,date,boolean,integer,integer)'::regprocedure,
-      'public.clinic_create_booking(uuid,date,time,time,text,text,integer,text,text,text,text,text)'::regprocedure,
+      'public.clinic_create_booking(uuid,date,time,time,text,text,integer,text,text,text,text,text,time)'::regprocedure,
       'public.clinic_cancel_booking(uuid,uuid,date,time)'::regprocedure,
       'public.clinic_cancel_by_token(uuid,text,date,time)'::regprocedure
     ] loop

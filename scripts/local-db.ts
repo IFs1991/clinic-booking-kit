@@ -80,7 +80,7 @@ export function localRpc(pg: PGlite): Send {
       [
         '/rest/v1/rpc/clinic_create_booking',
         [
-          'select row_to_json(r) as item from public.clinic_create_booking($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) r',
+          'select row_to_json(r) as item from public.clinic_create_booking($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) r',
           [
             p.p_workspace,
             p.p_date,
@@ -94,6 +94,7 @@ export function localRpc(pg: PGlite): Send {
             p.p_notes ?? null,
             p.p_cancel_token_hash ?? null,
             p.p_idempotency_key ?? null,
+            p.p_service_end_time ?? null,
           ],
         ],
       ],
