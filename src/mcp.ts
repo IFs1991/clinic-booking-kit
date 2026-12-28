@@ -1,5 +1,6 @@
 import { type AuthContext, requireAdmin } from './auth.ts'
 import { BookingError } from './errors.ts'
+import { logError } from './logger.ts'
 import { APP_VERSION } from './openapi.ts'
 import type {
   AdminBooking,
@@ -232,9 +233,12 @@ function rpcResult(id: string | number | null, result: unknown) {
   return { jsonrpc: '2.0', id, result }
 }
 
-function rpcError(id: string | number | null, code: number, message: string) {
-  return { jsonrpc: '2.0', id, error: { code, message } }
+function rpcError(id: string | number | null, code: number, message: string, data?: object) {
+  return { jsonrpc: '2.0', id, error: { code, message, ...(data ? { data } : {}) } }
 }
+
+const requestId = (message: Record<string, unknown>): string | number | null =>
+  typeof message.id === 'string' || typeof message.id === 'number' ? message.id : null
 
 function toolSuccess(data: unknown) {
   return {
@@ -252,20 +256,66 @@ function toolDomainError(error: BookingError) {
   }
 }
 
+type McpResponse = { status: number; body?: unknown }
+
+/** Accepts one JSON-RPC message or, as MCP 2025-03-26 requires, a batch of them. */
 export async function handleMcpPayload(
   payload: unknown,
   auth: AuthContext,
   actions: BookingServiceActions,
   checkRate: McpRateCheck,
-): Promise<{ status: number; body?: unknown }> {
+): Promise<McpResponse> {
+  if (!Array.isArray(payload)) return handleMcpMessage(payload, auth, actions, checkRate)
+  if (payload.length === 0) {
+    return { status: 400, body: rpcError(null, -32600, 'Empty batch') }
+  }
+
+  const responses: unknown[] = []
+  for (const message of payload) {
+    const { body } = await handleBatchedMessage(message, auth, actions, checkRate)
+    const isNotification =
+      isRecord(message) && typeof message.method === 'string' && message.id === undefined
+    if (body !== undefined && !isNotification) responses.push(body)
+  }
+  return responses.length > 0 ? { status: 200, body: responses } : { status: 202 }
+}
+
+/** Never throws: a failure must not discard earlier results, such as a new booking's cancelToken. */
+async function handleBatchedMessage(
+  message: unknown,
+  auth: AuthContext,
+  actions: BookingServiceActions,
+  checkRate: McpRateCheck,
+): Promise<McpResponse> {
+  const id = isRecord(message) ? requestId(message) : null
+  if (isRecord(message) && message.method === 'initialize') {
+    return { status: 400, body: rpcError(id, -32600, 'initialize must not be part of a batch') }
+  }
+  try {
+    return await handleMcpMessage(message, auth, actions, checkRate)
+  } catch (error) {
+    if (error instanceof BookingError) {
+      const { code, status } = error
+      return { status, body: rpcError(id, -32000, error.message, { code, status }) }
+    }
+    logError('mcp.batch_error', { errorName: error instanceof Error ? error.name : 'unknown' })
+    return { status: 500, body: rpcError(id, -32603, 'Internal error') }
+  }
+}
+
+async function handleMcpMessage(
+  payload: unknown,
+  auth: AuthContext,
+  actions: BookingServiceActions,
+  checkRate: McpRateCheck,
+): Promise<McpResponse> {
   if (!isRecord(payload) || payload.jsonrpc !== '2.0' || typeof payload.method !== 'string') {
     return { status: 400, body: rpcError(null, -32600, 'Invalid JSON-RPC 2.0 request') }
   }
 
   const rawId = payload.id
   const isNotification = rawId === undefined
-  const id: string | number | null =
-    typeof rawId === 'string' || typeof rawId === 'number' || rawId === null ? rawId : null
+  const id = requestId(payload)
 
   if (!isNotification && id === null && rawId !== null) {
     return { status: 400, body: rpcError(null, -32600, 'Invalid request id') }
