@@ -529,7 +529,14 @@ export async function handle(
       },
     }
 
-    // Stateless MCP JSON-RPC 2.0 endpoint
+    // Stateless MCP JSON-RPC 2.0 endpoint: no SSE stream to GET and no session to DELETE
+    if (path === '/api/mcp' && req.method !== 'POST') {
+      return json(
+        405,
+        { error: 'この操作はできません。', code: 'METHOD_NOT_ALLOWED' },
+        { Allow: 'POST' },
+      )
+    }
     if (req.method === 'POST' && path === '/api/mcp') {
       assertWriteOrigin(req, auth, allowedOrigins)
       const payload = await readJsonBody(req)
