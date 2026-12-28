@@ -47,7 +47,7 @@ npm run demo
 
 ## 設定のカスタマイズ（`clinic.json`）
 
-[clinic.json](clinic.json) は [clinic.schema.json](clinic.schema.json) による補完・検証に対応しています。
+[clinic.json](clinic.json) は [clinic.schema.json](clinic.schema.json) による補完・検証に対応しています。使えない設定名があると、書き間違いに気づけるよう起動時にエラーになります。
 
 | 項目 | 説明 | 初期値 |
 | --- | --- | --- |
@@ -62,7 +62,7 @@ npm run demo
 | `closedWeekdays` | 定休曜日（日曜 `0` 〜 土曜 `6`） | `[0]` |
 | `closedDates` | 祝日・臨時休診日（`YYYY-MM-DD` 配列。既存予約は保持） | `[]` |
 | `stepMinutes` | 開始時刻の間隔（分） | `30` |
-| `services` | `id`, `name`, `minutes`, `bufferMinutes`, `price` | 3メニュー |
+| `services` | `id`, `name`, `minutes`, `bufferMinutes`, `price`、院内用の `memo`（公開されません） | 3メニュー |
 
 ## 既存サイトへの埋め込み・テーマ・ディープリンク
 

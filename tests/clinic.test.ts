@@ -71,3 +71,29 @@ test('.dev.vars.example で案内する項目は、.dev.vars から Worker に�
     [],
   )
 })
+
+test('clinic.schema.json と起動時の検証で、使える設定名が一致する', () => {
+  type ObjectSchema = { additionalProperties: boolean; properties: Record<string, object> }
+  const schema = JSON.parse(read('clinic.schema.json')) as ObjectSchema & {
+    properties: { services: { items: ObjectSchema } }
+  }
+  const service = schema.properties.services.items
+  assert.equal(schema.additionalProperties, false)
+  assert.equal(service.additionalProperties, false)
+
+  // エラーに並ぶ「使える設定名」を、スキーマの項目と比べる。
+  const accepted = (settings: object) => {
+    try {
+      scheduleFor(settings)
+    } catch (error) {
+      const names = /使える設定名: (.*)$/.exec(String(error))?.[1]
+      if (names) return names.split(', ').sort()
+    }
+    throw new Error('設定名のエラーになりません。')
+  }
+  assert.deepEqual(accepted({ ...config, unknown: 1 }), Object.keys(schema.properties).sort())
+  assert.deepEqual(
+    accepted({ ...config, services: [{ ...config.services[0], unknown: 1 }] }),
+    Object.keys(service.properties).sort(),
+  )
+})

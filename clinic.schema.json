@@ -143,6 +143,10 @@
             "minimum": 0,
             "maximum": 2147483647,
             "description": "Price in minor/display currency integer units."
+          },
+          "memo": {
+            "type": "string",
+            "description": "Optional internal note. Never shown to customers or returned by the API."
           }
         }
       }

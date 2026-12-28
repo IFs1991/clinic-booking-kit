@@ -44,6 +44,7 @@ Read this file before modifying code or migrations.
 ## Common Customization Recipes
 
 - **Add a service, holiday, or Saturday half-day**: Edit `clinic.json` (validated against `clinic.schema.json`), then run `npm run check`.
+- **Add a new `clinic.json` setting**: Unknown setting names are rejected at startup, so add it to `Clinic` in `src/shared/types.ts`, `CLINIC_KEYS` in `src/booking.ts`, and `clinic.schema.json`. Tests and the type checker catch any that drift apart.
 - **Add a new booking rule** (e.g., max bookings per customer, cancellation cutoff hours):
   1. Add unit tests (allow + reject cases) in `tests/booking.test.ts` first.
   2. Implement in `src/booking.ts` (and SQL RPC if enforced at write/cancel time).

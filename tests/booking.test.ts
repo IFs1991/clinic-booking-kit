@@ -68,7 +68,7 @@ test('確認後に料金・所要時間・名前・バッファが変わるか�
 })
 
 test('メニュー情報は公開項目だけを返し、表示順と内部メモは予約条件に含めない', () => {
-  const first = { ...config.services[0], memo: '院内用', quote: '設定ファイルの値' }
+  const first = { ...config.services[0], memo: '院内用' }
   const next = scheduleFor({ ...config, services: [...config.services.slice(1), first] }, clock)
   const quote = quoteFor('first')
   assert.equal(typeof quote, 'string')
@@ -79,6 +79,10 @@ test('メニュー情報は公開項目だけを返し、表示順と内部メ�
     quote,
   })
   assert.equal(next.prepare(monday, '10:00', 'first', quote).price, 7500)
+  assert.throws(
+    () => scheduleFor({ ...config, services: [{ ...first, quote: '設定ファイルの値' }] }),
+    /"quote"/,
+  )
 })
 
 test('設定したタイムゾーンと受付日数でカレンダーと空き枠を計算する', () => {
@@ -304,4 +308,26 @@ test('必須にする顧客項目を設定でき、省略時はすべて任意�
   for (const invalid of ['customerName', ['name'], ['notes'], [1], null, true]) {
     assert.throws(() => requiredFor(invalid), /requiredCustomerFields/)
   }
+})
+
+test('clinic.json の設定名を書き間違えたら、無視せずエラーにする', () => {
+  // closedDates のつもりで書いた休診日が無視されると、休みの日に予約が入ってしまう。
+  assert.throws(
+    () => scheduleFor({ ...config, closedDate: ['2027-02-02'] }),
+    /"closedDate".*closedDates/s,
+  )
+  assert.throws(
+    () => scheduleFor({ ...config, leadTimeMinute: 60, ClosedDates: [] }),
+    /"leadTimeMinute", "ClosedDates"/,
+  )
+  assert.doesNotThrow(() => scheduleFor({ ...config, $schema: './clinic.schema.json' }))
+})
+
+test('メニューの設定名を書き間違えたら、どのメニューかを示してエラーにする', () => {
+  // bufferMinutes のつもりの準備時間が無視されると、施術の直後に次の予約が入ってしまう。
+  const [first, second, third] = config.services
+  assert.throws(
+    () => scheduleFor({ ...config, services: [first, { ...second, buffer: 15 }, third] }),
+    /services\[1\].*"buffer".*bufferMinutes/s,
+  )
 })
