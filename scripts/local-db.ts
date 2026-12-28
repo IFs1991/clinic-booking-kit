@@ -64,9 +64,9 @@ export function localRpc(pg: PGlite): Send {
         ],
       ],
       [
-        '/rest/v1/rpc/clinic_busy_range',
+        '/rest/v1/rpc/clinic_busy_slots',
         [
-          'select row_to_json(r) as item from public.clinic_busy_range($1,$2,$3) r',
+          'select row_to_json(r) as item from public.clinic_busy_slots($1,$2,$3) r',
           [p.p_workspace, p.p_from, p.p_to],
         ],
       ],

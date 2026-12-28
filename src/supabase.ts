@@ -19,7 +19,7 @@ export type SupabaseKeys = {
 }
 
 type RpcParams = {
-  clinic_busy_range: { p_from: string; p_to: string }
+  clinic_busy_slots: { p_from: string; p_to: string }
   clinic_bookings_page: {
     p_date: string
     p_active_only: boolean
@@ -247,14 +247,27 @@ export function supabase(env: SupabaseKeys, workspace: string, send: Send = fetc
 
   return {
     async busyRange(from: string, to: string): Promise<BusySlot[]> {
-      const raw = await rpc('clinic_busy_range', { p_from: from, p_to: to })
+      const raw = await rpc('clinic_busy_slots', { p_from: from, p_to: to })
+      const [envelope] = raw
+      if (
+        raw.length !== 1 ||
+        !isRecord(envelope) ||
+        !Array.isArray(envelope.slots) ||
+        envelope.total_count !== envelope.slots.length
+      ) {
+        logError('supabase.invalid_response', {
+          operation: 'clinic_busy_slots',
+          reason: 'envelope_validation',
+        })
+        throw unavailable()
+      }
       try {
-        const slots = raw.map(toBusySlot)
+        const slots = envelope.slots.map(toBusySlot)
         if (slots.some((s) => s.date < from || s.date > to)) throw unavailable()
         return slots
       } catch (error) {
         logError('supabase.invalid_response', {
-          operation: 'clinic_busy_range',
+          operation: 'clinic_busy_slots',
           reason: 'row_validation',
         })
         throw error

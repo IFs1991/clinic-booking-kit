@@ -20,6 +20,7 @@ begin
       'public.clinic_list(uuid,date,boolean)'::regprocedure,
       'public.clinic_cancel(uuid,uuid)'::regprocedure,
       'public.clinic_busy_range(uuid,date,date)'::regprocedure,
+      'public.clinic_busy_slots(uuid,date,date)'::regprocedure,
       'public.clinic_bookings_page(uuid,date,boolean,integer,integer)'::regprocedure,
       'public.clinic_create_booking(uuid,date,time,time,text,text,integer,text,text,text,text,text)'::regprocedure,
       'public.clinic_cancel_booking(uuid,uuid,date,time)'::regprocedure,
@@ -69,6 +70,11 @@ begin
     begin
       perform * from public.clinic_busy_range(invalid_id, day1, day1);
       raise exception '無効なワークスペースで空き範囲を取得できました';
+    exception when invalid_parameter_value then null;
+    end;
+    begin
+      perform * from public.clinic_busy_slots(invalid_id, day1, day1);
+      raise exception '無効なワークスペースで予約済みの時間帯を取得できました';
     exception when invalid_parameter_value then null;
     end;
   end loop;
@@ -136,6 +142,21 @@ begin
   begin
     perform * from public.clinic_busy_range(a, day1, day1 + 91);
     raise exception '90日超のレンジが許可されました';
+  exception when invalid_parameter_value then null;
+  end;
+
+  -- clinic_busy_slots returns the same rows as one PII-free JSON array, so max_rows never truncates it
+  select total_count, slots into strict page_total, page_items
+    from public.clinic_busy_slots(a, day1, day1 + 2);
+  if page_total <> 4 or page_items <> (
+    select jsonb_agg(to_jsonb(r) order by r.date, r.start_time)
+    from public.clinic_busy_range(a, day1, day1 + 2) r
+  ) then
+    raise exception 'clinic_busy_slots の結果が不正です';
+  end if;
+  begin
+    perform * from public.clinic_busy_slots(a, day1, day1 + 91);
+    raise exception '90日超のレンジで予約済みの時間帯を取得できました';
   exception when invalid_parameter_value then null;
   end;
 
