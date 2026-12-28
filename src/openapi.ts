@@ -65,7 +65,8 @@ export function buildOpenApiSpec(origin: string, clinicName: string, timezone: s
             price: { type: 'integer' },
             quote: {
               type: 'string',
-              description: 'Opaque server-signed terms snapshot required on POST /api/bookings.',
+              description:
+                'Snapshot of the current terms (not signed). Send it back unchanged on POST /api/bookings; the server compares it with the current menu and never trusts prices from it.',
             },
           },
         },

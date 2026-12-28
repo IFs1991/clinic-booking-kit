@@ -1,4 +1,5 @@
 // Browser client talks exclusively to same-origin /api/* routes (zero database secrets in browser).
+import { formatDate, formatWeekday } from '../src/shared/format.ts'
 import { buildCancelUrl, buildIcsEvent, buildReceiptText } from '../src/shared/ics.ts'
 import type {
   AdminBooking,
@@ -69,9 +70,8 @@ function $(id: string): HTMLElement {
 const errorText = (err: unknown) =>
   err instanceof Error ? err.message : '通信を確認してください。'
 const dayOfWeek = (iso: string) => new Date(`${iso}T00:00:00Z`).getUTCDay()
-const week = (iso: string) => '日月火水木金土'.charAt(dayOfWeek(iso))
-const dateText = (iso: string) =>
-  `${Number(iso.slice(5, 7))}月${Number(iso.slice(8))}日（${week(iso)}）`
+const dateText = (iso: string) => formatDate(iso, clinic.locale)
+const dateTextWithYear = (iso: string) => formatDate(iso, clinic.locale, { year: true })
 
 function shiftDate(iso: string, deltaDays: number): string {
   const [y, m, d] = iso.split('-').map(Number)
@@ -334,7 +334,7 @@ function renderDates() {
       btn.className = ['sun', '', '', '', '', '', 'sat'][dayOfWeek(day.date)] ?? ''
       const caption = !day.open ? '休' : full ? '満' : day.date === clinic.today ? '今日' : ' '
       btn.append(
-        tag('span', week(day.date)),
+        tag('span', formatWeekday(day.date, clinic.locale)),
         tag('b', Number(day.date.slice(8))),
         tag('span', caption.trim() || '\u00a0'),
       )
@@ -768,7 +768,7 @@ modal.oncancel = (e) => {
 
 function showReceipt(b: CreatedBooking, openModal = false) {
   const formattedPrice = money(b.price)
-  const formattedDate = `${b.date.slice(0, 4)}年${dateText(b.date)}`
+  const formattedDate = dateTextWithYear(b.date)
   const cancelUrl = b.cancelToken
     ? buildCancelUrl(window.location.origin, b.cancelToken)
     : undefined
@@ -881,7 +881,7 @@ $('review').onclick = () => {
 }
 
 const ledgerDetails = (b: Booking) =>
-  `${b.serviceName}　#${b.code}\n${b.date.slice(0, 4)}年${dateText(b.date)} ${b.time} 〜 ${b.end}`
+  `${b.serviceName}　#${b.code}\n${dateTextWithYear(b.date)} ${b.time} 〜 ${b.end}`
 
 function cancelAdminBooking(b: AdminBooking) {
   confirmAction(ledgerDetails(b), b)
