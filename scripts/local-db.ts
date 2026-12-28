@@ -24,6 +24,9 @@ export async function createDatabase() {
   }
 }
 
+// Supabase silently drops rows beyond `max_rows` (supabase/config.toml), so do the same here.
+const MAX_ROWS = 1000
+
 const MAPPED_PG_CODES = new Set(['23P01', 'P0003', 'P0004', 'P0005'])
 
 export function localRpc(pg: PGlite): Send {
@@ -114,7 +117,7 @@ export function localRpc(pg: PGlite): Send {
     try {
       const { rows } = await pg.query<{ item: unknown }>(...operation)
       return Response.json(
-        rows.map((row) => row.item),
+        rows.slice(0, MAX_ROWS).map((row) => row.item),
         { headers: { 'Content-Range': `*/${rows.length}` } },
       )
     } catch (error) {

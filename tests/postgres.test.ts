@@ -7,6 +7,7 @@ import { type TestContext, test } from 'node:test'
 import { fileURLToPath, URL } from 'node:url'
 import config from '../clinic.json' with { type: 'json' }
 import { createDatabase, localRpc } from '../scripts/local-db.ts'
+import { DEFAULT_WORKSPACE_ID } from '../src/auth.ts'
 import { scheduleFor } from '../src/booking.ts'
 import { handle, type WorkerBindings } from '../src/worker.ts'
 
@@ -128,6 +129,51 @@ test('public モードで予約・ページネーション・過去予約キャ�
     { send: rpc, now },
   )
   assert.equal(futureCancel.status, 200)
+})
+
+test('予約が1,000件を超えても、満員の日を空きありと案内しない', async (t) => {
+  const pg = await database(t)
+  // 毎日 09:00〜21:00 を30分ずつ、60日分（1,440件）すべて埋める。
+  const busyConfig = {
+    ...config,
+    bookingWindowDays: 60,
+    hours: [['09:00', '21:00']],
+    closedWeekdays: [],
+  }
+  await pg.exec(`
+    insert into public.clinic_bookings
+      (workspace_id, date, start_time, end_time, service_id, service_name, price)
+    select '${DEFAULT_WORKSPACE_ID}', date '2027-02-01' + day, time '09:00' + slot * interval '30 minutes',
+      time '09:30' + slot * interval '30 minutes', 'short', 'ポイント施術', 3800
+    from generate_series(0, 59) day, generate_series(0, 23) slot;
+    set role service_role;
+  `)
+  const allow = { limit: async () => ({ success: true }) }
+  const response = await handle(
+    new Request('https://clinic.example/api/availability?serviceId=short'),
+    {
+      AUTH_MODE: 'public',
+      ADMIN_API_TOKEN: 'integration-admin-token-123456',
+      SUPABASE_URL: 'https://abcdefghijklmnopqrst.supabase.co',
+      SUPABASE_SECRET_KEY: 'sb_secret_fixture_not_a_real_key_123',
+      AUTH_LIMIT: allow,
+      READ_LIMIT: allow,
+      WRITE_LIMIT: allow,
+      ASSETS: { fetch: async () => new Response('ok') },
+    },
+    {
+      send: localRpc(pg),
+      now: () => new Date('2027-02-01T00:00:00+09:00'),
+      config: busyConfig,
+    },
+  )
+  assert.equal(response.status, 200)
+  const days = (await response.json()) as { date: string; availableCount: number }[]
+  assert.equal(days.length, 60)
+  assert.deepEqual(
+    days.filter((day) => day.availableCount > 0),
+    [],
+  )
 })
 
 test('workshop モード: 発行した2人分のログイン情報でWorkerからDBまで席分離を検証する', async (t) => {
