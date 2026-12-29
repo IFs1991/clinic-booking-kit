@@ -41,13 +41,17 @@ async function logIn() {
   const input = await waitFor('#adminTokenInput')
   if (!(input instanceof HTMLInputElement)) throw new Error('入力欄ではありません')
   input.value = TOKEN
-  await click('#adminLoginBtn')
+  // Scripts cannot press a real Enter key. Submitting the form is what Enter does.
+  const enterLogsIn = Boolean(input.form)
+  if (input.form) input.form.requestSubmit()
+  else await click('#adminLoginBtn')
+  return enterLogsIn
 }
 
 async function run() {
   await waitFor('#slots button:enabled')
   const tabForCustomers = ledgerTabShown()
-  await logIn()
+  const enterLogsIn = await logIn()
   const upcoming = await waitFor('#bookings .entry', '予約 花子')
   const customer = upcoming.querySelector('.customer')?.textContent
   const meta = upcoming.querySelector('.meta')?.textContent
@@ -73,6 +77,7 @@ async function run() {
   await click('#cancelTab')
   await waitFor('#cancelTokenInput')
   return {
+    enterLogsIn,
     cancelDialog,
     eraseDialog,
     buttons,

@@ -173,6 +173,7 @@ test('管理台帳: お名前、開始時刻を過ぎた予約、お客さんか
 
   await runBrowser(server.origin)
   const seen = (await result) as Record<string, unknown>
+  assert.equal(seen.enterLogsIn, true)
   assert.match(String(seen.cancelDialog), /お名前　予約 花子/)
   assert.deepEqual(
     [seen.tabForCustomers, seen.tabForStaff, seen.tabAfterLogout],
