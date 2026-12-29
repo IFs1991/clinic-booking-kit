@@ -3,7 +3,6 @@ import { formatDate, formatWeekday } from '../src/shared/format.ts'
 import { buildCancelUrl, buildIcsEvent, buildReceiptText } from '../src/shared/ics.ts'
 import type {
   AdminBooking,
-  Booking,
   ClinicInfo,
   CreateBookingInput,
   CreatedBooking,
@@ -880,8 +879,14 @@ $('review').onclick = () => {
   confirmAction(lines.join('\n'), payload)
 }
 
-const ledgerDetails = (b: Booking) =>
-  `${b.serviceName}　#${b.code}\n${dateTextWithYear(b.date)} ${b.time} 〜 ${b.end}`
+const ledgerDetails = (b: AdminBooking) =>
+  [
+    b.customerName && `お名前　${b.customerName}`,
+    `${b.serviceName}　#${b.code}`,
+    `${dateTextWithYear(b.date)} ${b.time} 〜 ${b.end}`,
+  ]
+    .filter(Boolean)
+    .join('\n')
 
 function cancelAdminBooking(b: AdminBooking) {
   confirmAction(ledgerDetails(b), b)

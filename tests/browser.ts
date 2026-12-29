@@ -6,6 +6,7 @@ import { URL } from 'node:url'
 import { promisify } from 'node:util'
 import baseConfig from '../clinic.json' with { type: 'json' }
 import { browserScript, createDemo, listen } from '../scripts/demo.ts'
+import type { ClinicInfo } from '../src/shared/types.ts'
 
 function resolveBrowserPath(): string {
   if (process.env.CHROME_PATH) return process.env.CHROME_PATH
@@ -149,7 +150,7 @@ test('管理台帳: お名前、開始時刻を過ぎた予約、お客さんか
   })
   t.after(() => server.close())
 
-  const clinic = await (await fetch(`${server.origin}/api/clinic`)).json()
+  const clinic = (await (await fetch(`${server.origin}/api/clinic`)).json()) as ClinicInfo
   for (const [time, customerName] of [
     ['09:00', '予約 太郎'],
     ['16:00', '予約 花子'],
