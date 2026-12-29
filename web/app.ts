@@ -1,6 +1,7 @@
 // Browser client talks exclusively to same-origin /api/* routes (zero database secrets in browser).
 import { formatDate, formatWeekday } from '../src/shared/format.ts'
 import { buildCancelUrl, buildIcsEvent, buildReceiptText } from '../src/shared/ics.ts'
+import { hasStarted } from '../src/shared/time.ts'
 import type {
   AdminBooking,
   ClinicInfo,
@@ -570,7 +571,7 @@ async function showLedger(forDate: string, message = '', offset = 0) {
         tag('span', b.serviceName),
         tag('small', active ? '予約済み' : '取消済み'),
       )
-      if (active && b.date >= clinic.today) {
+      if (active && !hasStarted(b, clinic.timezone)) {
         const cancel = tag('button', 'キャンセル')
         cancel.onclick = () => cancelAdminBooking(b)
         row.append(cancel)

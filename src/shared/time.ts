@@ -37,6 +37,16 @@ export function getZonedParts(instant: Date, timeZone: string) {
   }
 }
 
+/** Whether a booking's start has passed, by the same minute-level rule the server applies. */
+export function hasStarted(
+  booking: { date: string; time: string },
+  timeZone: string,
+  now = new Date(),
+): boolean {
+  const p = getZonedParts(now, timeZone)
+  return `${booking.date} ${booking.time}` < `${p.date} ${p.hour}:${p.minute}`
+}
+
 /** The instant when a clock in `timeZone` shows `date` and `time`. */
 export function zonedToUtcMs(date: string, time: string, timeZone: string): number {
   const guess = Date.parse(`${date}T${time}:00Z`)
