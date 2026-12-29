@@ -216,6 +216,7 @@ if (isDirectEntry()) {
   const demo = await createDemo()
   const server = await listen(demo.fetch, 5173)
   console.log(`Clinic Booking Kit (local PGlite demo): ${server.origin}/`)
+  console.log(`管理台帳: ${server.origin}/#admin`)
   console.log(`Admin Token (管理台帳 / Admin API / MCP): ${demo.adminToken}`)
   console.log(`OpenAPI 3.1: ${server.origin}/api/openapi.json`)
   console.log(`MCP Endpoint: ${server.origin}/api/mcp`)

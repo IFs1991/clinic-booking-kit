@@ -250,6 +250,9 @@ function money(amount: number) {
   return formatMoney(amount, clinic.locale, clinic.currency)
 }
 
+// `clinic` is still unset when a tab is pressed before the first load finishes.
+const canOpenLedger = () => clinic?.adminAuthRequired === false || Boolean(getAdminToken())
+
 function setActiveTab(active: 'form' | 'cancel' | 'book') {
   $('formPage').hidden = active !== 'form'
   $('cancelPage').hidden = active !== 'cancel'
@@ -257,6 +260,8 @@ function setActiveTab(active: 'form' | 'cancel' | 'book') {
   $('formTab').setAttribute('aria-pressed', String(active === 'form'))
   $('cancelTab').setAttribute('aria-pressed', String(active === 'cancel'))
   $('bookTab').setAttribute('aria-pressed', String(active === 'book'))
+  // Customers never see the staff entrance: staff open /#admin to log in.
+  $('bookTab').hidden = active !== 'book' && !canOpenLedger()
 }
 
 function pageStartForDate(targetDate: string | undefined): number {
@@ -829,12 +834,12 @@ function showReceipt(b: CreatedBooking, openModal = false) {
 
   $('back').textContent = '閉じる'
   $('back').onclick = () => modal.close()
-  const canOpenLedger = !clinic.adminAuthRequired || Boolean(getAdminToken())
-  $('apply').textContent = canOpenLedger ? '管理台帳で確認' : 'キャンセル画面へ'
+  const ledgerIsOpen = canOpenLedger()
+  $('apply').textContent = ledgerIsOpen ? '管理台帳で確認' : 'キャンセル画面へ'
   $('apply').classList.remove('danger')
   $('apply').onclick = () => {
     modal.close()
-    if (canOpenLedger) {
+    if (ledgerIsOpen) {
       void showLedger(b.date)
     } else {
       showCancelTab(b.cancelToken)
