@@ -155,6 +155,7 @@ async function run() {
   await waitFor('#notice', '個人情報を削除しました')
   const erasedRow = await waitFor('#bookings .cancelled', '取消済み')
   if (erasedRow.textContent?.includes('ブラウザ テスト')) throw new Error('氏名が残っています')
+  await waitFor('#bookings .cancelled .customer', 'お名前なし')
   if (erasedRow.querySelector('button')) throw new Error('削除後もボタンが残っています')
   await waitFor('#count', '予約中 0件')
 }

@@ -46,6 +46,8 @@ async function run() {
   const tabForCustomers = ledgerTabShown()
   await logIn()
   const upcoming = await waitFor('#bookings .entry', '予約 花子')
+  const customer = upcoming.querySelector('.customer')?.textContent
+  const meta = upcoming.querySelector('.meta')?.textContent
   const cancelDialog = await dialogFor(upcoming, 'キャンセル')
 
   // Staff can move between the form and the ledger until they log out.
@@ -58,6 +60,8 @@ async function run() {
   await waitFor('#cancelTokenInput')
   return {
     cancelDialog,
+    customer,
+    meta,
     tabForCustomers,
     tabForStaff,
     tabAfterLogout: ledgerTabShown(),
