@@ -1,9 +1,9 @@
 // Browser client talks exclusively to same-origin /api/* routes (zero database secrets in browser).
 import { formatDate, formatWeekday } from '../src/shared/format.ts'
 import { buildCancelUrl, buildIcsEvent, buildReceiptText } from '../src/shared/ics.ts'
+import { hasStarted } from '../src/shared/time.ts'
 import type {
   AdminBooking,
-  Booking,
   ClinicInfo,
   CreateBookingInput,
   CreatedBooking,
@@ -52,7 +52,6 @@ function $(
     | 'downloadIcs'
     | 'reopenReceipt'
     | 'cancelByTokenBtn'
-    | 'adminLoginBtn'
     | 'adminLogoutBtn'
     | 'prevDay'
     | 'todayBtn'
@@ -251,6 +250,9 @@ function money(amount: number) {
   return formatMoney(amount, clinic.locale, clinic.currency)
 }
 
+// `clinic` is still unset when a tab is pressed before the first load finishes.
+const canOpenLedger = () => clinic?.adminAuthRequired === false || Boolean(getAdminToken())
+
 function setActiveTab(active: 'form' | 'cancel' | 'book') {
   $('formPage').hidden = active !== 'form'
   $('cancelPage').hidden = active !== 'cancel'
@@ -258,6 +260,8 @@ function setActiveTab(active: 'form' | 'cancel' | 'book') {
   $('formTab').setAttribute('aria-pressed', String(active === 'form'))
   $('cancelTab').setAttribute('aria-pressed', String(active === 'cancel'))
   $('bookTab').setAttribute('aria-pressed', String(active === 'book'))
+  // Customers never see the staff entrance: staff open /#admin to log in.
+  $('bookTab').hidden = active !== 'book' && !canOpenLedger()
 }
 
 function pageStartForDate(targetDate: string | undefined): number {
@@ -560,11 +564,13 @@ async function showLedger(forDate: string, message = '', offset = 0) {
       const row = tag('div', '', `entry ${b.status}`)
       row.append(
         tag('b', `${b.time} – ${b.end}`),
+        b.customerName
+          ? tag('strong', b.customerName, 'customer')
+          : tag('span', 'お名前なし', 'customer unnamed'),
         tag('span', b.serviceName),
-        tag('span', `#${b.code}`, 'code'),
         tag('small', active ? '予約済み' : '取消済み'),
       )
-      if (active && b.date >= clinic.today) {
+      if (active && !hasStarted(b, clinic.timezone)) {
         const cancel = tag('button', 'キャンセル')
         cancel.onclick = () => cancelAdminBooking(b)
         row.append(cancel)
@@ -574,14 +580,12 @@ async function showLedger(forDate: string, message = '', offset = 0) {
         row.append(erase)
       }
       const metaParts = [
+        `予約番号 #${b.code}`,
         b.blockedUntil && `準備時間 ${b.blockedUntil} まで`,
-        b.customerName,
         b.customerContact,
         b.notes,
       ].filter(Boolean)
-      if (metaParts.length > 0) {
-        row.append(tag('div', metaParts.join('  /  '), 'meta'))
-      }
+      row.append(tag('div', metaParts.join('  /  '), 'meta'))
       $('bookings').append(row)
     }
     if (pageData.total > LEDGER_PAGE_SIZE || offset > 0) {
@@ -604,7 +608,8 @@ async function showLedger(forDate: string, message = '', offset = 0) {
   }
 }
 
-$('adminLoginBtn').onclick = () => {
+$('adminLoginForm').onsubmit = (e) => {
+  e.preventDefault()
   const token = $('adminTokenInput').value.trim()
   if (!token) {
     $('adminAuthError').textContent = '管理者トークンを入力してください。'
@@ -830,12 +835,12 @@ function showReceipt(b: CreatedBooking, openModal = false) {
 
   $('back').textContent = '閉じる'
   $('back').onclick = () => modal.close()
-  const canOpenLedger = !clinic.adminAuthRequired || Boolean(getAdminToken())
-  $('apply').textContent = canOpenLedger ? '管理台帳で確認' : 'キャンセル画面へ'
+  const ledgerIsOpen = canOpenLedger()
+  $('apply').textContent = ledgerIsOpen ? '管理台帳で確認' : 'キャンセル画面へ'
   $('apply').classList.remove('danger')
   $('apply').onclick = () => {
     modal.close()
-    if (canOpenLedger) {
+    if (ledgerIsOpen) {
       void showLedger(b.date)
     } else {
       showCancelTab(b.cancelToken)
@@ -880,8 +885,14 @@ $('review').onclick = () => {
   confirmAction(lines.join('\n'), payload)
 }
 
-const ledgerDetails = (b: Booking) =>
-  `${b.serviceName}　#${b.code}\n${dateTextWithYear(b.date)} ${b.time} 〜 ${b.end}`
+const ledgerDetails = (b: AdminBooking) =>
+  [
+    b.customerName && `お名前　${b.customerName}`,
+    `${b.serviceName}　#${b.code}`,
+    `${dateTextWithYear(b.date)} ${b.time} 〜 ${b.end}`,
+  ]
+    .filter(Boolean)
+    .join('\n')
 
 function cancelAdminBooking(b: AdminBooking) {
   confirmAction(ledgerDetails(b), b)

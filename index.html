@@ -16,7 +16,7 @@
   <nav aria-label="表示の切り替え">
    <button id="formTab" aria-pressed="true">予約フォーム</button>
    <button id="cancelTab" aria-pressed="false">予約のキャンセル</button>
-   <button id="bookTab" aria-pressed="false">管理台帳</button>
+   <button id="bookTab" aria-pressed="false" hidden>管理台帳</button>
   </nav>
  </div>
 </header>
@@ -108,10 +108,10 @@
   <div id="adminAuthBox" class="card" hidden>
    <h2>管理者認証</h2>
    <p class="hint">管理台帳の閲覧・取消には管理者トークン（<code>ADMIN_API_TOKEN</code>）が必要です。</p>
-   <div class="inlineForm">
+   <form id="adminLoginForm" class="inlineForm">
     <input id="adminTokenInput" type="password" autocomplete="current-password" placeholder="管理者トークンを入力">
-    <button id="adminLoginBtn" class="primary">台帳を開く</button>
-   </div>
+    <button id="adminLoginBtn" type="submit" class="primary">台帳を開く</button>
+   </form>
    <p class="errorText" id="adminAuthError" role="alert"></p>
   </div>
   <div id="ledgerContent" hidden>
