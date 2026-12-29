@@ -96,7 +96,7 @@ test('public モード: health / OpenAPI / llms.txt / clinic を公開し管理�
   assert.deepEqual(await health.json(), {
     ok: true,
     service: 'clinic-booking-kit',
-    version: '0.7.0',
+    version: '0.8.0',
     authMode: 'public',
     timezone: 'Asia/Tokyo',
   })
