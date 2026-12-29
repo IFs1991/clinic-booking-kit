@@ -28,7 +28,8 @@ npm run demo
 
 コンソールに以下が表示されます：
 
-- Web UI: `http://127.0.0.1:5173/`（予約フォーム・予約のキャンセル・管理台帳）
+- Web UI: `http://127.0.0.1:5173/`（予約フォーム・予約のキャンセル）
+- 管理台帳: `http://127.0.0.1:5173/#admin`
 - 管理台帳 / Admin API / Admin MCP 用の一時 `ADMIN_API_TOKEN`
 - OpenAPI 3.1: `http://127.0.0.1:5173/api/openapi.json`
 - MCP Endpoint: `http://127.0.0.1:5173/api/mcp`
@@ -77,7 +78,7 @@ npm run demo
 - **ブランド色・フォントの変更**: [public/style.css](public/style.css) 冒頭の `:root` テーマ変数（`--brand`, `--brand-hover`, `--brand-soft`, `--paper`, `--ink`, `--font-serif` 等）を書き換えるだけで全体の配色を切り替えられます。
 - **URL ハッシュによるディープリンク**:
   - `/#cancel?token=<cancelToken>`: セルフキャンセル画面を開きトークンを自動入力（直後にアドレスバーからトークンを除去）
-  - `/#admin` / `/#admin?date=YYYY-MM-DD`: 管理台帳の指定日を直接表示
+  - `/#admin` / `/#admin?date=YYYY-MM-DD`: 管理台帳の指定日を直接表示。「管理台帳」タブはログイン中だけ表示されるため、スタッフはこの URL をブックマークして開きます
 
 ## 実 DB（Supabase / ローカル Supabase）とつなぐ
 
