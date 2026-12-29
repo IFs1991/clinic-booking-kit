@@ -52,7 +52,6 @@ function $(
     | 'downloadIcs'
     | 'reopenReceipt'
     | 'cancelByTokenBtn'
-    | 'adminLoginBtn'
     | 'adminLogoutBtn'
     | 'prevDay'
     | 'todayBtn'
@@ -609,7 +608,8 @@ async function showLedger(forDate: string, message = '', offset = 0) {
   }
 }
 
-$('adminLoginBtn').onclick = () => {
+$('adminLoginForm').onsubmit = (e) => {
+  e.preventDefault()
   const token = $('adminTokenInput').value.trim()
   if (!token) {
     $('adminAuthError').textContent = '管理者トークンを入力してください。'
