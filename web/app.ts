@@ -564,8 +564,10 @@ async function showLedger(forDate: string, message = '', offset = 0) {
       const row = tag('div', '', `entry ${b.status}`)
       row.append(
         tag('b', `${b.time} – ${b.end}`),
+        b.customerName
+          ? tag('strong', b.customerName, 'customer')
+          : tag('span', 'お名前なし', 'customer unnamed'),
         tag('span', b.serviceName),
-        tag('span', `#${b.code}`, 'code'),
         tag('small', active ? '予約済み' : '取消済み'),
       )
       if (active && b.date >= clinic.today) {
@@ -578,14 +580,12 @@ async function showLedger(forDate: string, message = '', offset = 0) {
         row.append(erase)
       }
       const metaParts = [
+        `予約番号 #${b.code}`,
         b.blockedUntil && `準備時間 ${b.blockedUntil} まで`,
-        b.customerName,
         b.customerContact,
         b.notes,
       ].filter(Boolean)
-      if (metaParts.length > 0) {
-        row.append(tag('div', metaParts.join('  /  '), 'meta'))
-      }
+      row.append(tag('div', metaParts.join('  /  '), 'meta'))
       $('bookings').append(row)
     }
     if (pageData.total > LEDGER_PAGE_SIZE || offset > 0) {

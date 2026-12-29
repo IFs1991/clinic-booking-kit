@@ -137,7 +137,8 @@ dialog::backdrop {background:#10291f66}
 .dayNav {gap:4px}
 .picker button, .picker input, .entry button {padding:8px 12px;font-size:14px}
 .entry {display:grid;grid-template-columns:1fr 1.35fr 1.15fr .9fr 125px;gap:10px;align-items:center;margin-top:10px;padding:18px;border:1px solid var(--line);border-radius:12px;background:var(--surface);overflow-wrap:anywhere}
-.entry .code {font-family:monospace;letter-spacing:.04em;color:var(--muted)}
+.entry .customer {font-size:17px}
+.entry .unnamed {font-size:14px;color:var(--muted)}
 .entry .meta {grid-column:1 / -1;font-size:13px;color:var(--muted);border-top:1px dashed var(--line);padding-top:8px}
 .entry small {background:#ecf5eb;color:var(--brand);border-radius:5px;padding:4px 10px;justify-self:start}
 .entry.cancelled, .entry.cancelled small {background:#eff1ee;color:#62736a}
