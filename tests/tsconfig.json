@@ -2,5 +2,5 @@
   "extends": "../tsconfig.json",
   "compilerOptions": { "types": ["node", "@cloudflare/workers-types"] },
   "include": ["**/*.ts"],
-  "exclude": ["browser-flow.ts"]
+  "exclude": ["browser-flow.ts", "browser-ledger.ts"]
 }

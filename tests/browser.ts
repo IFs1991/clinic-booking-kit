@@ -99,6 +99,82 @@ test('実画面での料金変更、応答が途切れた後の再送、トー�
   assert.equal(stdout.match(/<title>(.*?)<\/title>/)?.[1], 'PASS')
 })
 
+test('管理台帳: お名前、開始時刻を過ぎた予約、お客さんからの見え方', async (t) => {
+  // 14:00 で時刻を止め、開始前と開始後の予約が同じ日に並ぶ状態を作る。
+  const fixedNow = '2027-02-01T14:00:00+09:00'
+  let clock = '2027-02-01T08:00:00+09:00'
+  const demo = await createDemo({
+    adminToken: 'browser-test-admin-token-1234',
+    config: { ...structuredClone(baseConfig), closedDates: [] },
+    now: () => new Date(clock),
+  })
+  t.after(() => demo.close())
+
+  const flow = browserScript(readFileSync(new URL('browser-ledger.ts', import.meta.url), 'utf8'))
+  let report: (result: unknown) => void = () => {}
+  const result = new Promise<unknown>((resolve) => {
+    report = resolve
+  })
+  t.after(() => report(null))
+
+  const server = await listen(async (req) => {
+    const path = new URL(req.url).pathname
+    if (path === '/') {
+      const page = await demo.fetch(req)
+      const html = (await page.text())
+        .replace('<head>', '<head><script src="/test/clock.js"></script>')
+        .replace(
+          '</body>',
+          '<script type="module" src="/test/ledger.js"></script><img hidden src="/test/wait"></body>',
+        )
+      return new Response(html, page)
+    }
+    const scripts: Record<string, string> = {
+      '/test/clock.js': `const RealDate = Date
+        globalThis.Date = class extends RealDate {
+          constructor(...args) { super(...(args.length ? args : [${Date.parse(fixedNow)}])) }
+          static now() { return ${Date.parse(fixedNow)} }
+        }`,
+      '/test/ledger.js': flow,
+    }
+    if (scripts[path]) {
+      return new Response(scripts[path], {
+        headers: { 'Content-Type': 'text/javascript; charset=utf-8' },
+      })
+    }
+    if (path === '/test/result') report(await req.json())
+    if (path === '/test/wait') await result
+    if (path.startsWith('/test/')) return new Response(null, { status: 204 })
+    return demo.fetch(req)
+  })
+  t.after(() => server.close())
+
+  const clinic = await (await fetch(`${server.origin}/api/clinic`)).json()
+  for (const [time, customerName] of [
+    ['09:00', '予約 太郎'],
+    ['16:00', '予約 花子'],
+  ]) {
+    const created = await fetch(`${server.origin}/api/bookings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        date: '2027-02-01',
+        time,
+        serviceId: clinic.services[0].id,
+        quote: clinic.services[0].quote,
+        customerName,
+        customerContact: 'ledger@example.com',
+      }),
+    })
+    assert.equal(created.status, 201)
+  }
+  clock = fixedNow
+
+  await runBrowser(server.origin)
+  const seen = (await result) as Record<string, unknown>
+  assert.match(String(seen.cancelDialog), /お名前　予約 花子/)
+})
+
 for (const allowed of [true, false]) {
   const title = allowed
     ? '許可したサイトからは予約 API を使えるが、管理台帳は読めない'
