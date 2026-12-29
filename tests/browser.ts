@@ -178,6 +178,8 @@ test('管理台帳: お名前、開始時刻を過ぎた予約、お客さんか
     [seen.tabForCustomers, seen.tabForStaff, seen.tabAfterLogout],
     [false, true, false],
   )
+  assert.deepEqual(seen.buttons, { upcoming: ['キャンセル'], started: ['個人情報を削除'] })
+  assert.match(String(seen.eraseDialog), /お名前　予約 太郎[\s\S]*元に戻せません/)
   assert.equal(seen.customer, '予約 花子')
   assert.match(String(seen.meta), /^予約番号 #\w+ {2}\/ {2}ledger@example\.com$/)
 })

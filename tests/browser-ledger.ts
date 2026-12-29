@@ -31,6 +31,9 @@ async function dialogFor(row: HTMLElement, button: string) {
   return details
 }
 
+const buttonsIn = (row: HTMLElement) =>
+  [...row.querySelectorAll('button')].map((b) => b.textContent)
+
 const ledgerTabShown = () => Boolean(document.querySelector('#bookTab')?.getClientRects().length)
 
 async function logIn() {
@@ -49,6 +52,17 @@ async function run() {
   const customer = upcoming.querySelector('.customer')?.textContent
   const meta = upcoming.querySelector('.meta')?.textContent
   const cancelDialog = await dialogFor(upcoming, 'キャンセル')
+  const started = await waitFor('#bookings .entry', '予約 太郎')
+  const buttons = { upcoming: buttonsIn(upcoming), started: buttonsIn(started) }
+
+  // The server must agree with the button, so carry it out as well.
+  const eraseDialog = await dialogFor(started, '個人情報を削除')
+  if (buttons.started.includes('個人情報を削除')) {
+    const erase = started.querySelector('button')
+    erase?.click()
+    await click('#modal[open] #apply:enabled', '削除を確定')
+    await waitFor('#bookings .booked .customer', 'お名前なし')
+  }
 
   // Staff can move between the form and the ledger until they log out.
   await click('#formTab')
@@ -60,6 +74,8 @@ async function run() {
   await waitFor('#cancelTokenInput')
   return {
     cancelDialog,
+    eraseDialog,
+    buttons,
     customer,
     meta,
     tabForCustomers,
