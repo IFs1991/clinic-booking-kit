@@ -31,6 +31,8 @@ async function dialogFor(row: HTMLElement, button: string) {
   return details
 }
 
+const ledgerTabShown = () => Boolean(document.querySelector('#bookTab')?.getClientRects().length)
+
 async function logIn() {
   window.location.hash = '#admin'
   const input = await waitFor('#adminTokenInput')
@@ -41,10 +43,24 @@ async function logIn() {
 
 async function run() {
   await waitFor('#slots button:enabled')
+  const tabForCustomers = ledgerTabShown()
   await logIn()
   const upcoming = await waitFor('#bookings .entry', '予約 花子')
+  const cancelDialog = await dialogFor(upcoming, 'キャンセル')
+
+  // Staff can move between the form and the ledger until they log out.
+  await click('#formTab')
+  await waitFor('#slots button:enabled')
+  const tabForStaff = ledgerTabShown()
+  if (tabForStaff) await click('#bookTab')
+  await click('#adminLogoutBtn')
+  await click('#cancelTab')
+  await waitFor('#cancelTokenInput')
   return {
-    cancelDialog: await dialogFor(upcoming, 'キャンセル'),
+    cancelDialog,
+    tabForCustomers,
+    tabForStaff,
+    tabAfterLogout: ledgerTabShown(),
   }
 }
 

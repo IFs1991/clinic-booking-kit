@@ -113,13 +113,20 @@ async function run() {
     throw new Error(`ハッシュからトークンが除去されていません: ${window.location.hash}`)
   }
 
-  // 5. Open Admin Ledger tab -> authenticate -> test day navigation & cancel booking
-  const bookTab = await waitFor('#bookTab')
-  bookTab.click()
+  // 5. Open the ledger by its URL -> authenticate -> test day navigation & cancel booking
+  window.location.hash = '#admin'
   const tokenInput = await waitFor('#adminTokenInput')
   if (tokenInput instanceof HTMLInputElement) tokenInput.value = 'browser-test-admin-token-1234'
   const loginBtn = await waitFor('#adminLoginBtn')
   loginBtn.click()
+
+  // The tab shows up after login and opens the day chosen in the form, where the booking is
+  await waitFor('#ledgerContent')
+  const formTab = await waitFor('#formTab')
+  formTab.click()
+  await waitFor('#formPage')
+  const bookTab = await waitFor('#bookTab')
+  bookTab.click()
 
   await waitFor('#bookings .booked', 'ブラウザ テスト')
   const bookDateEl = document.getElementById('bookDate')
