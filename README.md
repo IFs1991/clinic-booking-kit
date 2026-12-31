@@ -1,5 +1,7 @@
 # Clinic Booking Kit
 
+**ハンズオンに参加する方へ**　[実習ガイド](docs/workshop.md) を開いてください。自分の Windows PC で起動する方は [図解付きの起動手順（A4・1枚）](docs/quickstart-windows.pdf) から始められます。
+
 **TypeScript / Cloudflare Workers / Supabase PostgreSQL** で動く、超軽量・ゼロランタイム依存・**AI エージェント対応（MCP / OpenAPI / llms.txt）**の OSS 予約システムスターターです。
 
 鍼灸院・整骨院・個人サロン・カウンセリングなどの単店舗予約を想定し、「PostgreSQL の GiST 排他制約による二重予約防止」「サーバー主導の料金・時間検証（`quote`）」「公開予約と管理台帳の権限分離」「AI コーディングエージェントによるルール改造のしやすさ」を最小コードで実現しています。
