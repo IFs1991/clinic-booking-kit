@@ -49,7 +49,7 @@
     "@cloudflare/vite-plugin": "2.2.0",
     "@cloudflare/workers-types": "5.20261217.1",
     "@electric-sql/pglite": "0.6.3",
-    "@types/node": "24.19.5",
+    "@types/node": "26.6.12",
     "cf": "1.2.0",
     "miniflare": "5.20261216.0",
     "supabase": "3.7.0",
